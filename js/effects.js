@@ -1,8 +1,18 @@
 import * as THREE from 'three';
-import { radialTexture } from './world.js';
-
 let dot = null;
-const dotTexture = () => (dot ||= radialTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)', [0.35, 'rgba(255,255,255,0.8)']));
+function dotTexture() {
+  if (dot) return dot;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.35, 'rgba(255,255,255,0.8)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  return (dot = new THREE.CanvasTexture(c));
+}
 
 export class Sparks {
   constructor(scene, max = 700) {
@@ -101,7 +111,7 @@ export class SpeedLines {
     const geo = new THREE.BufferGeometry();
     this.attr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.attr);
-    this.mat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.4, 2.2, 3), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    this.mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
     this.lines = new THREE.LineSegments(geo, this.mat);
     this.lines.frustumCulled = false;
     this.lines.visible = false;
@@ -117,7 +127,7 @@ export class SpeedLines {
   }
 
   update(dt, speed, intensity, camX) {
-    this.mat.opacity += (intensity * 0.5 - this.mat.opacity) * Math.min(1, dt * 6);
+    this.mat.opacity += (intensity * 0.18 - this.mat.opacity) * Math.min(1, dt * 6);
     this.lines.visible = this.mat.opacity > 0.01;
     if (!this.lines.visible) return;
     const k = speed / 50;

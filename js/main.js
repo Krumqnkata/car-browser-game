@@ -3,35 +3,18 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { World, ROAD_HALF } from './world.js';
-import { createPlayerCar, spinWheels, setBrake, PAINTS } from './car.js';
-import { Traffic, Pickups } from './traffic.js';
+import { World, SHOULDER } from './world.js';
+import { createVehicle, disposeVehicle, spinWheels, setBrake, setNight } from './vehicles.js';
+import { Traffic } from './traffic.js';
 import { Sparks, SpeedLines } from './effects.js';
 import { GameAudio } from './audio.js';
 import { UI } from './ui.js';
+import { CARS, PAINTS, carStats, upgradeCost, MAX_LEVEL } from './data.js';
+import { loadProfile, saveProfile } from './profile.js';
 
-/* ---------- Настройки ---------- */
-const store = {
-  get(k, d) {
-    try {
-      const v = localStorage.getItem(k);
-      return v === null ? d : v;
-    } catch {
-      return d;
-    }
-  },
-  set(k, v) {
-    try {
-      localStorage.setItem(k, v);
-    } catch {}
-  },
-};
-
-let glowOn = store.get('nh_glow', '1') === '1';
-let paintIdx = Math.min(PAINTS.length - 1, Math.max(0, parseInt(store.get('nh_paint', '0'), 10) || 0));
-let best = parseInt(store.get('nh_best', '0'), 10) || 0;
-
+const profile = loadProfile();
 const input = { left: false, right: false, gas: false, brake: false, nitro: false };
+const S = profile.settings;
 
 /* ---------- Рендериране ---------- */
 const canvas = document.getElementById('game');
@@ -39,132 +22,244 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 } catch (err) {
-  document.getElementById('loadingText').textContent = 'Браузърът ти не поддържа WebGL :(';
+  document.getElementById('loadingText').textContent = 'Браузърът не поддържа WebGL. Пробвай с Chrome, Edge или Firefox.';
   throw err;
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x07030f);
-scene.fog = new THREE.FogExp2(0x1d0b30, 0.0062);
-
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1400);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1500);
 camera.position.set(6, 2.5, 6);
-
-// Карта на отраженията: неонови светлини за лъскавата боя
-{
-  const env = new THREE.Scene();
-  env.background = new THREE.Color(0x140a28);
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const add = (color, x, y, z, sx, sy, sz) => {
-    const m = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color }));
-    m.position.set(x, y, z);
-    m.scale.set(sx, sy, sz);
-    env.add(m);
-  };
-  add(new THREE.Color(3, 0.4, 1.6), -6, 3, 0, 0.5, 2, 12);
-  add(new THREE.Color(0.4, 2.4, 3), 6, 3, 0, 0.5, 2, 12);
-  add(new THREE.Color(2.5, 1.8, 1.2), 0, 8, 0, 6, 0.3, 1);
-  add(new THREE.Color(0.6, 0.3, 1.2), 0, 6, -8, 14, 4, 0.5);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(env, 0.04).texture;
-  scene.environmentIntensity = 0.8;
-}
-
-scene.add(new THREE.HemisphereLight(0x8a78ff, 0x1a0b24, 0.7));
-const moon = new THREE.DirectionalLight(0xb0bcff, 0.7);
-moon.position.set(-20, 40, 10);
-scene.add(moon);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.8, 0.5, 0.85);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.4, 0.9);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-/* ---------- Свят и обекти ---------- */
-const world = new World(scene, renderer);
-const player = createPlayerCar(paintIdx);
-scene.add(player.group);
+function applyQuality() {
+  const q = S.quality;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1));
+  renderer.shadowMap.enabled = q !== 'low';
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+}
+applyQuality();
+
+/* ---------- Обекти ---------- */
 const traffic = new Traffic(scene);
-const pickups = new Pickups(scene);
 const sparks = new Sparks(scene);
 const speedLines = new SpeedLines(scene);
 const audio = new GameAudio();
+audio.muted = !!S.muted;
+audio.vol = S.volume * 0.8;
 
-const P = { x: 1.75, vx: 0, speed: 26, nitro: 0.5, nitroOn: false, nitroFX: 0, spin: 0, spinV: 0, pitch: 0, roll: 0, halfW: 0.9, halfL: 2.2, scrape: 0, braking: false };
-const st = { score: 0, dist: 0, near: 0, coins: 0, topKmh: 0, combo: 0, comboT: 0, mult: 1 };
+let world = null;
+let player = null;
+let car = CARS.find((c) => c.id === profile.car) || CARS[0];
+let stats = carStats(car, profile.upgrades[car.id]);
+let headlight = null;
 
-let state = 'menu';
-let time = 0;
+const P = { x: 1.75, vx: 0, speed: 18, nitro: 1, nitroOn: false, nitroFX: 0, spin: 0, spinV: 0, pitch: 0, roll: 0, halfW: 0.9, halfL: 2.2, scrape: 0, braking: false };
+const st = { score: 0, dist: 0, near: 0, topKmh: 0, combo: 0, comboT: 0, mult: 1, timeLeft: null, nextCp: 0, cpCount: 0 };
+
+let state = 'loading';
+let pausedFrom = 'playing';
 let stateT = 0;
+let time = 0;
 let shake = 0;
 let countN = 0;
-const camPos = camera.position.clone();
-const camLook = new THREE.Vector3(0, 1, 0);
-const tmpV = new THREE.Vector3();
-const tmpL = new THREE.Vector3();
+let camMode = S.camera;
+let hornCd = 0;
+let menuTab = 'play';
+let previewing = null;
+const camPos = new THREE.Vector3(6, 2.5, 6);
+const camLook = new THREE.Vector3();
+const v1 = new THREE.Vector3();
+const v2 = new THREE.Vector3();
 
-/* ---------- Интерфейс ---------- */
-const ui = new UI(input, {
-  paint: paintIdx,
-  onPaint(i) {
-    paintIdx = i;
-    store.set('nh_paint', String(i));
-    player.setPaint(i);
+const save = () => saveProfile(profile);
+const paintOf = (c) => PAINTS[profile.paints[c.id] ?? c.paint].hex;
+
+/* ---------- Свят и кола ---------- */
+function buildWorld() {
+  world?.dispose();
+  world = new World(scene, renderer, profile.map, { quality: S.quality, twoWay: profile.mode === 'twoway' });
+  setNight(world.night);
+  bloom.strength = world.night ? 0.55 : 0.12;
+  bloom.threshold = world.night ? 0.85 : 0.98;
+  traffic.reset();
+  traffic.configure({ twoWay: profile.mode === 'twoway', density: profile.mode === 'free' ? 0.45 : 1, city: profile.map === 'city' });
+  updateHeadlight();
+}
+
+function buildPlayer(c, color) {
+  if (player) {
+    scene.remove(player.group);
+    disposeVehicle(player);
+  }
+  player = createVehicle(c.type, color);
+  P.halfW = player.halfW * 0.94;
+  P.halfL = player.halfL * 0.95;
+  const spec = player.def.spec || { hn: 1 };
+  headlight = new THREE.SpotLight(0xfff4e0, 0, 90, 0.5, 0.55, 1.4);
+  headlight.position.set(0, spec.hn, -player.halfL + 0.3);
+  const t = new THREE.Object3D();
+  t.position.set(0, 0, -32);
+  headlight.target = t;
+  player.group.add(headlight, t);
+  // пламъци от нитрото
+  player.flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.4, 3.5), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const fg = new THREE.ConeGeometry(0.07, 0.7, 10).rotateX(Math.PI / 2).translate(0, 0, 0.35);
+  player.flames = (player.def.exhaust.length ? player.def.exhaust : [[0, 0.3, player.halfL]]).map(([x, y, z]) => {
+    const f = new THREE.Mesh(fg, player.flameMat);
+    f.position.set(x, y, z);
+    player.body.add(f);
+    return f;
+  });
+  scene.add(player.group);
+  updateHeadlight();
+}
+
+function updateHeadlight() {
+  if (headlight && world) headlight.intensity = world.night || world.theme.lights ? 70 : 0;
+}
+
+/* ---------- Действия от интерфейса ---------- */
+const app = {
+  profile,
+  input,
+  selectMode(id) {
+    if (state !== 'menu') return;
+    const was = profile.mode;
+    profile.mode = id;
+    save();
+    if ((was === 'twoway') !== (id === 'twoway')) world.setTwoWay(id === 'twoway');
+    traffic.configure({ twoWay: id === 'twoway', density: id === 'free' ? 0.45 : 1, city: profile.map === 'city' });
+    ui.refreshMenu();
+  },
+  selectMap(id) {
+    if (state !== 'menu' || id === profile.map) return;
+    profile.map = id;
+    save();
+    buildWorld();
+    ui.refreshMenu();
+  },
+  onTab(name) {
+    menuTab = name;
+    if (name !== 'garage' && previewing && previewing.id !== car.id) {
+      previewing = null;
+      buildPlayer(car, paintOf(car));
+    }
+    if (name === 'garage') app.previewCar(ui.viewedCar);
+  },
+  previewCar(c) {
+    previewing = c;
+    buildPlayer(c, paintOf(c));
+  },
+  setPaint(c, i) {
+    profile.paints[c.id] = i;
+    save();
+    player.paint.color.set(PAINTS[i].hex);
     audio.init();
     audio.click();
+    ui.refreshGarage();
   },
-  onPlay: () => startGame(),
-  onRestart: () => startGame(),
-  onResume: () => resume(),
-  onMenu: () => toMenu(),
-  onPause: () => (state === 'paused' ? resume() : pause()),
-  onSound: () => {
+  buyCar(c) {
+    if (profile.cash < c.price || profile.owned.includes(c.id)) return;
+    profile.cash -= c.price;
+    profile.owned.push(c.id);
     audio.init();
-    ui.setSound(audio.toggleMute());
+    audio.purchase();
+    app.selectCar(c);
   },
-  onGlow: () => toggleGlow(),
-});
-ui.setBest(best);
-ui.setSound(!audio.muted);
-ui.setGlow(glowOn);
+  selectCar(c) {
+    if (!profile.owned.includes(c.id)) return;
+    profile.car = c.id;
+    car = c;
+    stats = carStats(car, profile.upgrades[car.id]);
+    save();
+    ui.refreshMenu();
+  },
+  buyUpgrade(c, id) {
+    const up = (profile.upgrades[c.id] ||= {});
+    const lvl = up[id] || 0;
+    const cost = upgradeCost(c, lvl);
+    if (lvl >= MAX_LEVEL || profile.cash < cost) return;
+    profile.cash -= cost;
+    up[id] = lvl + 1;
+    if (c.id === car.id) stats = carStats(car, up);
+    save();
+    audio.init();
+    audio.purchase();
+    ui.refreshMenu();
+  },
+  setSetting(key, val) {
+    S[key] = val;
+    save();
+    if (key === 'quality') {
+      applyQuality();
+      buildWorld();
+      scene.traverse((o) => {
+        const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+        ms.forEach((m) => (m.needsUpdate = true));
+      });
+    }
+    if (key === 'camera') camMode = val;
+    if (key === 'volume') audio.setVolume(val);
+    ui.refreshSettings();
+  },
+  resetProgress() {
+    localStorage.removeItem('neon-highway-profile-v2');
+    localStorage.removeItem('nh_best');
+    location.reload();
+  },
+  start: () => startRun(),
+  resume: () => resume(),
+  toMenu: (tab) => toMenu(tab),
+  togglePause: () => (state === 'paused' ? resume() : pause()),
+  cycleCamera() {
+    camMode = (camMode + 1) % 3;
+  },
+  horn() {
+    if (hornCd > 0 || (state !== 'playing' && state !== 'countdown')) return;
+    hornCd = 0.6;
+    audio.horn();
+    traffic.honk(P);
+  },
+};
 
-function toggleGlow() {
-  glowOn = !glowOn;
-  store.set('nh_glow', glowOn ? '1' : '0');
-  ui.setGlow(glowOn);
-}
+const ui = new UI(app);
 
 /* ---------- Състояния ---------- */
 function resetRun() {
   traffic.reset();
-  pickups.reset();
   sparks.clear();
-  Object.assign(P, { vx: 0, nitro: 0.5, nitroOn: false, spin: 0, spinV: 0, scrape: 0 });
-  Object.assign(st, { score: 0, dist: 0, near: 0, coins: 0, topKmh: 0, combo: 0, comboT: 0, mult: 1 });
+  world.clearCheckpoints();
+  Object.assign(P, { vx: 0, nitro: 1, nitroOn: false, spin: 0, spinV: 0, scrape: 0 });
+  Object.assign(st, { score: 0, dist: 0, near: 0, topKmh: 0, combo: 0, comboT: 0, mult: 1, timeLeft: null, nextCp: 1500, cpCount: 0, cpSpawned: false });
+  if (profile.mode === 'time') st.timeLeft = 45;
 }
 
-function startGame() {
+function startRun() {
   audio.init();
   audio.resume();
+  if (previewing && previewing.id !== car.id) buildPlayer(car, paintOf(car));
+  previewing = null;
+  stats = carStats(car, profile.upgrades[car.id]);
   resetRun();
-  if (state === 'over' || state === 'paused' || state === 'crashing') {
-    P.x = 1.75;
-    P.speed = 26;
-  }
+  P.x = 1.75;
+  P.speed = Math.min(P.speed, 22);
   state = 'countdown';
   stateT = 0;
   countN = 3;
+  ui.hudMode(profile.mode);
   ui.countdown('3');
   audio.beep(false);
   ui.screen('hud');
 }
 
-let pausedFrom = 'playing';
 function pause() {
   if (state !== 'playing' && state !== 'countdown') return;
   pausedFrom = state;
@@ -181,10 +276,17 @@ function resume() {
   ui.screen('hud');
 }
 
-function toMenu() {
-  resetRun();
+function toMenu(tab = 'play') {
+  if (profile.mode === 'free' && state === 'paused' && st.dist > 200) {
+    audio.resume();
+    return finishRun('Край на разходката');
+  }
   audio.resume();
+  resetRun();
   state = 'menu';
+  P.spin = 0;
+  ui.refreshMenu();
+  ui.tab(tab);
   ui.screen('menu');
 }
 
@@ -193,245 +295,287 @@ function crash(v) {
   stateT = 0;
   audio.crash();
   ui.flash();
-  shake = 1.3;
-  const side = Math.sign(P.x - v.x) || 1;
-  P.spinV = side * (3.5 + Math.random() * 3);
-  P.vx = side * 7;
+  shake = 1.2;
+  const s = Math.sign(P.x - v.x) || 1;
+  P.spinV = s * (3 + Math.random() * 3);
+  P.vx = s * 6;
   P.nitroOn = false;
   v.wrecked = true;
-  v.spinV = -side * (1.5 + Math.random() * 2);
-  sparks.emit(tmpV.set((P.x + v.x) / 2, 0.7, v.z * 0.5), 160, { color: [4, 1.8, 0.5], speed: 11, up: 5, life: 1 });
-  sparks.emit(tmpV, 40, { color: [1, 2.5, 4], speed: 6, up: 3, life: 0.7 });
+  v.spinV = -s * (1.5 + Math.random() * 2);
+  v1.set((P.x + v.x) / 2, 0.7, v.z * 0.5);
+  sparks.emit(v1, 140, { color: [3.5, 1.8, 0.6], speed: 9, up: 4, life: 0.9 });
+  sparks.emit(v1, 50, { color: [0.6, 0.6, 0.6], speed: 4, up: 2, life: 1.2 });
 }
 
-function gameOver() {
+function bump(v) {
+  const s = Math.sign(P.x - v.x) || 1;
+  if (Math.abs(P.x - v.x) > (v.halfW + P.halfW) * 0.55) {
+    P.x = v.x + s * (v.halfW + P.halfW + 0.08);
+    P.vx = s * 4;
+  } else {
+    v.z = -(v.halfL + P.halfL + 0.3);
+    P.speed = Math.max(14, Math.min(P.speed, v.speed) * 0.8);
+  }
+  P.speed *= 0.75;
+  shake = 0.6;
+  audio.burst({ type: 'lowpass', freq: 900, to: 150, dur: 0.4, vol: 0.7 });
+  sparks.emit(v1.set(P.x - s * P.halfW, 0.6, -0.5), 40, { color: [3.5, 1.8, 0.6], speed: 6, up: 3, life: 0.6 });
+  st.combo = 0;
+  st.mult = 1;
+}
+
+function finishRun(reason) {
   state = 'over';
   stateT = 0;
   st.score = Math.floor(st.score);
-  const record = st.score > best;
-  if (record) {
-    best = st.score;
-    store.set('nh_best', String(best));
-    ui.setBest(best);
-  }
-  ui.gameOver(st, best, record);
+  const mode = profile.mode;
+  const record = st.score > (profile.best[mode] || 0);
+  if (record) profile.best[mode] = st.score;
+  const cash = Math.round(st.score / (mode === 'free' ? 20 : 10));
+  profile.cash += cash;
+  profile.totals.dist += st.dist;
+  profile.totals.runs++;
+  profile.totals.near += st.near;
+  save();
+  ui.results({ reason, score: st.score, record, dist: st.dist, topKmh: st.topKmh, near: st.near, best: profile.best[mode] || 0, cash });
 }
 
 /* ---------- Управление ---------- */
 const KEYS = {
-  ArrowLeft: 'left', KeyA: 'left',
-  ArrowRight: 'right', KeyD: 'right',
-  ArrowUp: 'gas', KeyW: 'gas',
-  ArrowDown: 'brake', KeyS: 'brake',
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake',
   Space: 'nitro', ShiftLeft: 'nitro', ShiftRight: 'nitro',
 };
-window.addEventListener('keydown', (e) => {
+addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return;
   const k = KEYS[e.code];
-  if (k) {
+  if (k && state !== 'menu') {
     input[k] = true;
     e.preventDefault();
   }
   if (e.repeat) return;
   switch (e.code) {
     case 'Enter':
-      if (state === 'menu' || state === 'over') startGame();
+      if (state === 'menu' && document.activeElement?.tagName !== 'BUTTON') startRun();
+      else if (state === 'over') startRun();
       else if (state === 'paused') resume();
       break;
     case 'KeyP':
+      app.togglePause();
+      break;
     case 'Escape':
-      if (state === 'paused') resume();
+      if (state === 'paused') toMenu();
+      else if (state === 'over') toMenu();
       else pause();
       break;
     case 'KeyR':
-      if (state === 'paused' || state === 'over') startGame();
+      if (state === 'paused' || state === 'over') startRun();
       break;
     case 'KeyM':
       audio.init();
-      ui.setSound(audio.toggleMute());
+      S.muted = !audio.toggleMute();
+      save();
       break;
-    case 'KeyG':
-      toggleGlow();
+    case 'KeyC':
+      app.cycleCamera();
+      break;
+    case 'KeyH':
+      app.horn();
+      break;
+    case 'ArrowLeft':
+    case 'ArrowRight':
+      if (state === 'menu' && menuTab === 'garage') ui.shiftCar(e.code === 'ArrowLeft' ? -1 : 1);
       break;
   }
 });
-window.addEventListener('keyup', (e) => {
+addEventListener('keyup', (e) => {
   const k = KEYS[e.code];
   if (k) input[k] = false;
 });
-window.addEventListener('blur', () => {
+addEventListener('blur', () => {
   for (const k in input) input[k] = false;
   pause();
 });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pause();
-});
+document.addEventListener('visibilitychange', () => document.hidden && pause());
 
-/* ---------- Физика на играча ---------- */
-const GEARS = [0, 60, 100, 145, 190, 240, 360];
+/* ---------- Физика ---------- */
+const GEARS = [0, 55, 95, 140, 185, 235, 400];
 function gearInfo(kmh) {
   let g = 1;
   while (g < GEARS.length - 1 && kmh >= GEARS[g]) g++;
-  const lo = GEARS[g - 1];
-  const hi = GEARS[g];
-  return { gear: g, rpm: 0.22 + 0.78 * Math.min(1, (kmh - lo) / (hi - lo)) };
+  const lo = GEARS[g - 1], hi = Math.min(GEARS[g], stats.vmax * 3.6 * 1.25);
+  return { gear: g, rpm: Math.min(1, 0.2 + 0.8 * Math.max(0, (kmh - lo) / Math.max(1, hi - lo))) };
 }
-
-const maxSpeed = () => 58 + Math.min(16, st.dist / 600);
 
 function updatePlayer(dt) {
   const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-  const sf = Math.min(1, P.speed / 60);
-  const latMax = 7 + 6.5 * sf;
-  P.vx += (steer * latMax - P.vx) * Math.min(1, dt * (steer ? 7 : 9));
+  const sf = Math.min(1, P.speed / 55);
+  const latMax = (5.5 + 6 * sf) * stats.grip;
+  P.vx += (steer * latMax - P.vx) * Math.min(1, dt * (steer ? 6.5 : 8.5) * stats.grip);
   P.x += P.vx * dt;
 
-  const lim = ROAD_HALF - 0.22 - P.halfW;
+  const lim = SHOULDER - P.halfW;
   P.scrape = 0;
   if (Math.abs(P.x) > lim) {
     const s = Math.sign(P.x);
     P.x = s * lim;
     if (P.vx * s > 0) P.vx *= -0.2;
-    P.scrape = Math.min(1, P.speed / 40);
     P.speed *= 1 - 0.9 * dt;
-    shake = Math.max(shake, 0.18);
-    if (Math.random() < 0.9) {
-      sparks.emit(tmpV.set(s * (lim + P.halfW + 0.05), 0.35, -0.8 + Math.random() * 2.2), 3, { color: [4, 2, 0.6], speed: 4, up: 2.5, dir: [-s * 2, 0, P.speed * 0.15], life: 0.45 });
+    if (world.theme.barrier) {
+      P.scrape = Math.min(1, P.speed / 40);
+      shake = Math.max(shake, 0.15);
+      sparks.emit(v1.set(s * (lim + P.halfW + 0.1), 0.45, -0.8 + Math.random() * 2), 3, { color: [3.5, 1.8, 0.6], speed: 4, up: 2.5, dir: [-s * 2, 0, P.speed * 0.15], life: 0.4 });
+    } else {
+      sparks.emit(v1.set(s * (lim + P.halfW * 0.5), 0.1, 1.5), 4, { color: [0.75, 0.55, 0.4], speed: 2, up: 2, dir: [0, 0, P.speed * 0.2], life: 0.7 });
     }
   }
 
   const wantN = input.nitro && P.nitro > 0.02;
   if (wantN && !P.nitroOn) audio.nitroStart();
   P.nitroOn = wantN;
-  if (P.nitroOn) P.nitro = Math.max(0, P.nitro - dt * 0.3);
-  else P.nitro = Math.min(1, P.nitro + dt * 0.012);
+  if (P.nitroOn) P.nitro = Math.max(0, P.nitro - dt / stats.nitro);
+  else P.nitro = Math.min(1, P.nitro + dt * 0.01);
 
-  const vmax = maxSpeed();
-  let target = input.gas ? vmax : vmax * 0.72;
-  if (P.nitroOn) target = vmax + 26;
+  const vmax = stats.vmax;
+  let target = input.gas ? vmax : vmax * 0.68;
+  if (P.nitroOn) target = vmax * 1.25;
   P.braking = input.brake;
-  if (input.brake) P.speed -= 34 * dt;
+  if (input.brake) P.speed -= stats.brake * dt;
   else if (P.speed < target) {
-    const acc = P.nitroOn ? 20 : 4 + 12 * Math.pow(1 - P.speed / target, 0.7);
+    const acc = P.nitroOn ? stats.accel * 1.8 : stats.accel * (0.35 + 0.9 * Math.pow(Math.max(0, 1 - P.speed / target), 0.6));
     P.speed = Math.min(target, P.speed + acc * dt);
-  } else P.speed = Math.max(target, P.speed - 7 * dt);
-  P.speed = Math.max(14, P.speed);
+  } else P.speed = Math.max(target, P.speed - 6 * dt);
+  P.speed = Math.max(12, P.speed);
 }
 
-function updateScore(dt, ev, pev) {
+function updateScore(dt, ev) {
   const kmh = P.speed * 3.6;
   st.dist += P.speed * dt;
   st.topKmh = Math.max(st.topKmh, kmh);
-  st.score += P.speed * dt * (P.speed / 40) * st.mult * 0.5;
+  const onc = profile.mode === 'twoway' && P.x < -0.3 && kmh > 80;
+  if (kmh > 80) st.score += P.speed * dt * (kmh / 100) * st.mult * 0.5 * (onc ? 2 : 1);
 
   for (let i = 0; i < ev.nearMiss; i++) {
     st.combo++;
     st.near++;
     st.comboT = 1;
     st.mult = 1 + Math.min(st.combo, 8) * 0.5;
-    const bonus = Math.round(100 * st.mult);
+    const isOnc = i < ev.oncoming;
+    const bonus = Math.round(100 * st.mult * (isOnc ? 2 : 1));
     st.score += bonus;
-    P.nitro = Math.min(1, P.nitro + 0.18);
-    ui.popup(st.combo > 1 ? `НА КОСЪМ x${st.combo}` : 'НА КОСЪМ!', `+${bonus}`, 'near');
+    P.nitro = Math.min(1, P.nitro + 0.15);
+    ui.popup(isOnc ? 'Насрещна на косъм' : 'На косъм', `+${bonus}`);
     audio.nearMiss();
-    sparks.emit(tmpV.set(P.x, 0.9, 1.5), 30, { color: [0.6, 2.4, 4], speed: 5, up: 1.5, dir: [0, 0, 6], life: 0.5 });
   }
-
-  for (const p of pev) {
-    if (p.kind === 'coin') {
-      st.coins++;
-      st.score += 50 * st.mult;
-      audio.coin();
-      sparks.emit(p.pos, 18, { color: [4, 2.6, 0.4], speed: 4, up: 2, life: 0.45 });
-    } else {
-      P.nitro = Math.min(1, P.nitro + 0.4);
-      audio.pickupNitro();
-      ui.popup('НИТРО +40%', '', 'nitro');
-      sparks.emit(p.pos, 40, { color: [0.6, 2, 4.5], speed: 6, up: 2, life: 0.6 });
-    }
-  }
-
   if (st.combo > 0) {
-    st.comboT -= dt / 3.5;
+    st.comboT -= dt / 4;
     if (st.comboT <= 0) {
-      if (st.combo >= 3) ui.popup('Комбото изгасна', '', 'lost');
       st.combo = 0;
       st.comboT = 0;
       st.mult = 1;
     }
   }
+  return onc;
+}
+
+function updateTimeMode(dt) {
+  if (profile.mode !== 'time') return;
+  st.timeLeft = Math.max(0, st.timeLeft - dt);
+  const toCp = st.nextCp - st.dist;
+  if (toCp < 330 && !st.cpSpawned) {
+    world.addCheckpoint(-toCp);
+    st.cpSpawned = true;
+  }
+  if (st.dist >= st.nextCp) {
+    st.cpCount++;
+    const add = Math.max(14, 28 - st.cpCount * 2);
+    st.timeLeft += add;
+    st.nextCp += 1500;
+    st.cpSpawned = false;
+    st.score += 500 * st.cpCount;
+    ui.popup(`+${add} с`, `Контролна точка ${st.cpCount}`, 'info');
+    audio.checkpoint();
+  }
+  if (st.timeLeft <= 0) {
+    state = 'timeout';
+    stateT = 0;
+  }
 }
 
 /* ---------- Камера ---------- */
-function chaseCamera(dt) {
-  const sf = Math.min(1.4, P.speed / 60);
+function updateCamera(dt) {
+  const sf = Math.min(1.4, P.speed / 55);
   const portrait = camera.aspect < 1;
-  tmpV.set(P.x * 0.6, 2.85 + sf * 0.25 + (portrait ? 1.6 : 0), 6.4 + sf * 1.3 + (portrait ? 4 : 0));
-  tmpL.set(P.x * 0.8, 1.0, -12);
-  const k = 1 - Math.exp(-dt * 5);
-  camPos.lerp(tmpV, k);
-  camLook.lerp(tmpL, k);
-  const fov = 60 + sf * 10 + P.nitroFX * 9;
+  const extra = player.halfL - 2.25;
+  let fov = 60;
+  if (state === 'menu' || state === 'over') {
+    const garage = state === 'menu' && menuTab === 'garage';
+    const r = garage ? 6.8 : 8.5;
+    const a = time * (garage ? 0.22 : 0.14) + 0.7;
+    v1.set(P.x + Math.sin(a) * (r + extra), (garage ? 1.6 : 2.2) + Math.sin(time * 0.3) * 0.25, Math.cos(a) * (r + extra));
+    const shift = portrait ? 0 : innerWidth > 760 ? -2.6 : 0;
+    v2.set(P.x + shift * Math.cos(a), portrait ? -0.9 : 0.6, -shift * Math.sin(a));
+    const k = 1 - Math.exp(-dt * 2.5);
+    camPos.lerp(v1, k);
+    camLook.lerp(v2, k);
+    fov = portrait ? 66 : 50;
+  } else if (camMode === 2) {
+    const spec = player.def.spec || { hb: 1.6, xw: player.halfL - 0.8 };
+    v1.set(P.x, spec.hb + 0.3, -(spec.xw + 0.2));
+    v2.set(P.x + P.vx * 0.6, spec.hb + 0.1, -40);
+    camPos.copy(v1);
+    camLook.lerp(v2, 1 - Math.exp(-dt * 10));
+    fov = 68 + sf * 6 + P.nitroFX * 6;
+  } else {
+    const far = camMode === 1;
+    v1.set(P.x * (far ? 0.5 : 0.6), (far ? 3.8 : 2.55 + sf * 0.2) + (portrait ? 1.5 : 0), (far ? 10.5 : 6.2 + sf * 1.1) + extra + (portrait ? 4 : 0));
+    v2.set(P.x * 0.8, 1.0, -14);
+    const k = 1 - Math.exp(-dt * 6);
+    camPos.lerp(v1, k);
+    camLook.lerp(v2, k);
+    fov = 58 + sf * 9 + P.nitroFX * 8;
+  }
   camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
-}
-
-function orbitCamera(dt, radius, speed, height) {
-  const a = time * speed + 0.6;
-  tmpV.set(P.x + Math.sin(a) * radius, height + Math.sin(time * 0.3) * 0.4, Math.cos(a) * radius);
-  tmpL.set(P.x, 0.7, 0);
-  const k = 1 - Math.exp(-dt * 2);
-  camPos.lerp(tmpV, k);
-  camLook.lerp(tmpL, k);
-  camera.fov += (55 - camera.fov) * Math.min(1, dt * 2);
-}
-
-function applyCamera(dt) {
   shake = Math.max(0, shake - dt * 2.2);
-  const s = shake * shake * 0.6;
+  const s = shake * shake * 0.5;
   camera.position.set(camPos.x + (Math.random() - 0.5) * s, camPos.y + (Math.random() - 0.5) * s, camPos.z + (Math.random() - 0.5) * s * 0.5);
-  if (P.speed > 50 && state === 'playing') camera.position.y += (Math.random() - 0.5) * 0.012 * (P.speed - 50) / 20;
   camera.lookAt(camLook);
   camera.updateProjectionMatrix();
 }
 
-/* ---------- Визуално обновяване на колата ---------- */
 function updateCarVisual(dt) {
   P.nitroFX += ((P.nitroOn ? 1 : 0) - P.nitroFX) * Math.min(1, dt * 5);
   player.group.position.set(P.x, 0, 0);
-  player.group.rotation.y = -P.vx * 0.026 + P.spin;
-  const rollT = P.vx * 0.011;
-  P.roll += (rollT - P.roll) * Math.min(1, dt * 8);
-  const pitchT = P.braking ? -0.022 : P.nitroOn ? 0.02 : input.gas ? 0.008 : 0;
+  player.group.rotation.y = -P.vx * 0.022 + P.spin;
+  P.roll += (P.vx * 0.009 - P.roll) * Math.min(1, dt * 7);
+  const pitchT = P.braking ? -0.02 : P.nitroOn ? 0.015 : input.gas ? 0.006 : 0;
   P.pitch += (pitchT - P.pitch) * Math.min(1, dt * 6);
   player.body.rotation.set(P.pitch, 0, P.roll);
-  player.body.position.y = Math.sin(time * 30) * 0.004 * Math.min(1, P.speed / 40);
+  player.body.position.y = Math.sin(time * 27) * 0.003 * Math.min(1, P.speed / 40);
   spinWheels(player, P.speed * dt, -P.vx * 0.03);
-  setBrake(player, P.braking && state === 'playing');
-  player.glowMat.opacity = 0.75 + Math.sin(time * 4) * 0.1 + P.nitroFX * 0.3;
-  for (const f of player.flames) {
-    f.visible = P.nitroFX > 0.05;
-    f.scale.set(1, 1, 0.6 + P.nitroFX * (0.8 + Math.random() * 0.6));
-  }
-  player.flameMat.opacity = 0.5 + P.nitroFX * 0.5;
+  setBrake(player, P.braking && state !== 'menu');
+  player.flameMat.opacity = P.nitroFX * 0.85;
+  for (const f of player.flames) f.scale.set(1, 1, 0.4 + P.nitroFX * (0.8 + Math.random() * 0.5));
 }
 
-/* ---------- Основен цикъл ---------- */
+/* ---------- Цикъл ---------- */
 function tick(dt) {
-  if (state === 'paused') return;
+  if (state === 'paused' || state === 'loading') return;
   time += dt;
   stateT += dt;
+  hornCd -= dt;
   let simDt = dt;
-  const diff = Math.min(1, st.dist / 7000);
+  const diff = Math.min(1, st.dist / 8000);
+  let oncBonus = false;
 
   switch (state) {
-    case 'menu': {
-      P.speed += (24 - P.speed) * Math.min(1, dt);
+    case 'menu':
+      P.speed += (18 - P.speed) * Math.min(1, dt);
       P.x += (1.75 - P.x) * Math.min(1, dt * 2);
       P.vx = 0;
       P.nitroOn = false;
       P.braking = false;
-      orbitCamera(dt, 8, 0.16, 2.0);
       break;
-    }
     case 'countdown': {
       const n = 3 - Math.floor(stateT);
       if (n !== countN) {
@@ -440,78 +584,67 @@ function tick(dt) {
           ui.countdown(String(n));
           audio.beep(false);
         } else {
-          ui.countdown('ДАВАЙ!');
+          ui.countdown('Старт');
           audio.beep(true);
           state = 'playing';
           stateT = 0;
         }
       }
-      P.speed += (30 - P.speed) * Math.min(1, dt);
+      P.speed += (24 - P.speed) * Math.min(1, dt);
       P.x += (1.75 - P.x) * Math.min(1, dt * 2);
-      P.braking = false;
-      chaseCamera(dt);
       break;
     }
     case 'playing': {
       updatePlayer(dt);
       const ev = traffic.update(dt, P, diff, true);
-      const pev = pickups.update(dt, P, true);
-      updateScore(dt, ev, pev);
-      if (ev.crash) crash(ev.crash);
-      chaseCamera(dt);
+      oncBonus = updateScore(dt, ev);
+      updateTimeMode(dt);
+      if (ev.crash) profile.mode === 'free' ? bump(ev.crash) : crash(ev.crash);
       break;
     }
     case 'crashing': {
-      simDt = stateT < 0.8 ? dt * 0.35 : dt;
+      simDt = stateT < 0.7 ? dt * 0.35 : dt;
       P.speed *= Math.exp(-1.8 * simDt);
-      P.x += P.vx * simDt;
+      P.x = THREE.MathUtils.clamp(P.x + P.vx * simDt, -SHOULDER + P.halfW, SHOULDER - P.halfW);
       P.vx *= Math.exp(-2.5 * simDt);
-      const lim = ROAD_HALF - 0.3 - P.halfW;
-      if (Math.abs(P.x) > lim) {
-        P.x = Math.sign(P.x) * lim;
-        P.vx *= -0.3;
-      }
       P.spin += P.spinV * simDt;
       P.spinV *= Math.exp(-1.6 * simDt);
       P.nitroOn = false;
       P.braking = true;
       traffic.update(simDt, P, diff, false);
-      pickups.update(simDt, P, false);
-      chaseCamera(dt);
-      if (stateT > 1.9) gameOver();
+      if (stateT > 1.9) finishRun('Катастрофа');
       break;
     }
-    case 'over': {
-      P.speed *= Math.exp(-1.2 * dt);
+    case 'timeout':
+      P.speed *= Math.exp(-1.4 * dt);
+      P.braking = true;
+      P.nitroOn = false;
       traffic.update(dt, P, diff, false);
-      orbitCamera(dt, 9, 0.12, 2.6);
+      if (stateT > 1.6) finishRun('Времето изтече');
       break;
-    }
+    case 'over':
+      P.speed *= Math.exp(-1.0 * dt);
+      traffic.update(dt, P, diff, false);
+      break;
   }
 
   updateCarVisual(simDt);
-  world.update(simDt, P.speed, camera);
+  world.update(simDt, P.speed, camera, P.x);
   sparks.update(simDt, P.speed * simDt);
-  speedLines.update(simDt, P.speed, state === 'playing' ? Math.max(P.nitroFX, Math.max(0, P.speed - 55) / 40) : 0, camera.position.x);
-  applyCamera(dt);
+  speedLines.update(simDt, P.speed, state === 'playing' ? P.nitroFX : 0, camera.position.x);
+  updateCamera(dt);
 
   const kmh = P.speed * 3.6;
   const g = gearInfo(kmh);
-  const driving = state === 'playing' || state === 'countdown' || state === 'crashing';
-  audio.engine({
-    rpm: g.rpm,
-    load: P.braking ? 0 : input.gas || P.nitroOn ? 1 : 0.45,
-    speed01: Math.min(1, P.speed / 80),
-    nitro: P.nitroOn,
-    scrape: P.scrape,
-    on: driving,
-  });
-
-  if (driving) ui.update({ score: st.score, mult: st.mult, comboT: st.comboT, dist: st.dist, coins: st.coins, kmh, gear: g.gear, nitro: P.nitro, nitroOn: P.nitroOn });
+  const driving = state === 'playing' || state === 'countdown' || state === 'crashing' || state === 'timeout';
+  audio.engine({ rpm: g.rpm, load: P.braking ? 0 : input.gas || P.nitroOn ? 1 : 0.45, speed01: Math.min(1, P.speed / 80), nitro: P.nitroOn, scrape: P.scrape, on: driving });
+  if (driving) {
+    ui.update({ score: st.score, mult: st.mult, combo: st.combo, comboT: st.comboT, dist: st.dist, kmh, gear: g.gear, rpm: g.rpm, nitro: P.nitro, nitroOn: P.nitroOn, timeLeft: st.timeLeft, oncomingBonus: oncBonus });
+  }
 }
 
 function render() {
-  if (glowOn) composer.render();
+  if (world.night && S.quality !== 'low') composer.render();
   else renderer.render(scene, camera);
 }
 
@@ -524,25 +657,39 @@ function frame(now) {
   render();
 }
 
-function onResize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  camera.aspect = w / h;
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-  composer.setSize(w, h);
-}
-window.addEventListener('resize', onResize);
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
 
 /* ---------- Старт ---------- */
-// Първо прекарваме няколко кадъра, за да се компилират шейдърите, после показваме менюто.
-for (let i = 0; i < 3; i++) tick(1 / 60);
-camera.position.copy(camPos);
-renderer.compile(scene, camera);
-render();
-requestAnimationFrame((t) => {
-  last = t;
+document.fonts?.ready.then(boot, boot);
+let booted = false;
+function boot() {
+  if (booted) return;
+  booted = true;
+  buildWorld();
+  buildPlayer(car, paintOf(car));
+  state = 'menu';
+  for (let i = 0; i < 3; i++) tick(1 / 60);
+  camera.position.copy(camPos);
+  renderer.compile(scene, camera);
+  render();
   ui.screen('menu');
-  frame(t);
-});
-window.__game = { P, st, traffic, get state() { return state; } };
+  last = performance.now();
+  requestAnimationFrame(frame);
+}
+
+// За ръчни тестове от конзолата: __game.step(120) прекарва 2 секунди игра.
+window.__game = {
+  P, st, traffic, profile, input, app,
+  get state() { return state; },
+  get world() { return world; },
+  step(n = 60, dt = 1 / 60) {
+    for (let i = 0; i < n; i++) tick(dt);
+    render();
+    return state;
+  },
+};

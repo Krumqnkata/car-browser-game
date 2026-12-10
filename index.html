@@ -2,14 +2,15 @@
 <html lang="bg">
 <head>
   <meta charset="UTF-8">
+  <!-- Мащабирането с пръсти е изключено нарочно: пречи на сензорното управление в играта. -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>Neon Highway: нощна магистрала</title>
-  <meta name="description" content="3D игра с кола в браузъра: изпреварвай трафика по безкрайната нощна магистрала.">
-  <meta name="theme-color" content="#07030f">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307030f'/%3E%3Cpath d='M14 40l6-12h24l6 12v6H14z' fill='%23ff2f8e'/%3E%3Ccircle cx='22' cy='46' r='5' fill='%2322e4ff'/%3E%3Ccircle cx='42' cy='46' r='5' fill='%2322e4ff'/%3E%3C/svg%3E">
+  <title>Магистрала: 3D игра с кола</title>
+  <meta name="description" content="3D игра с кола в браузъра: 5 маршрута, 4 режима, гараж с 6 коли и подобрения.">
+  <meta name="theme-color" content="#121315">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%230d6a3b'/%3E%3Crect x='5' y='5' width='54' height='54' rx='5' fill='none' stroke='%23f2f2ee' stroke-width='3'/%3E%3Cpath d='M30 14h4v8h-4zM30 28h4v8h-4zM30 42h4v8h-4z' fill='%23f2c230'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,400;0,500;0,600;0,700;0,800;1,700;1,900&family=Unbounded:wght@500;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;1,700;1,800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">
   {
@@ -24,167 +25,190 @@
   <canvas id="game"></canvas>
 
   <div id="ui">
-    <!-- Зареждане -->
-    <section id="loading" class="screen show">
-      <div class="loading-box">
-        <div class="loader"><span></span><span></span><span></span></div>
-        <p id="loadingText">Загряваме двигателя…</p>
+    <section id="loading" class="screen show" aria-live="polite">
+      <div class="load">
+        <span class="wordmark">Магистрала</span>
+        <div class="load-bar"><i></i></div>
+        <p id="loadingText">Зареждане на маршрута</p>
       </div>
     </section>
 
     <!-- Главно меню -->
     <section id="menu" class="screen">
-      <div class="menu-card glass">
-        <span class="kicker">Нощна магистрала · безкрайно изпреварване</span>
-        <h1 class="title">NEON<br><em>HIGHWAY</em></h1>
+      <header class="topbar">
+        <span class="wordmark">Магистрала</span>
+        <nav class="tabs" role="tablist" aria-label="Меню">
+          <button role="tab" data-tab="play" aria-selected="true">Карай</button>
+          <button role="tab" data-tab="garage" aria-selected="false">Гараж</button>
+          <button role="tab" data-tab="settings" aria-selected="false">Настройки</button>
+        </nav>
+        <div class="wallet"><span>Пари</span><b id="cash">0 €</b></div>
+      </header>
 
-        <div class="menu-best">
-          <span class="label">Рекорд</span>
-          <strong id="menuBest" class="num">0</strong>
+      <div class="sheet">
+        <div id="tab-play" class="tab show" role="tabpanel">
+          <h2>Режим</h2>
+          <div id="modes" class="modes" role="radiogroup" aria-label="Режим"></div>
+          <h2>Маршрут</h2>
+          <div id="maps" class="maps" role="radiogroup" aria-label="Маршрут"></div>
+          <div class="start-row">
+            <p class="best-line">Рекорд: <b id="modeBest">0</b></p>
+            <button id="playBtn" class="btn primary"><span>Старт</span><kbd>Enter</kbd></button>
+          </div>
         </div>
 
-        <div class="field">
-          <span class="label">Цвят на колата <b id="paintName"></b></span>
-          <div id="swatches" class="swatches" role="radiogroup" aria-label="Цвят на колата"></div>
+        <div id="tab-garage" class="tab" role="tabpanel">
+          <div class="car-head">
+            <button id="prevCar" class="arrow" aria-label="Предишна кола"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <div class="car-title">
+              <span id="carIndex" class="car-index"></span>
+              <h2 id="carName"></h2>
+            </div>
+            <button id="nextCar" class="arrow" aria-label="Следваща кола"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+          </div>
+          <p id="carNote" class="car-note"></p>
+          <dl id="carStats" class="specs"></dl>
+          <h3>Боя <span id="paintName"></span></h3>
+          <div id="paints" class="paints" role="radiogroup" aria-label="Боя"></div>
+          <div id="upgradeBlock">
+            <h3>Подобрения</h3>
+            <div id="upgrades" class="upgrades"></div>
+          </div>
+          <button id="carAction" class="btn primary wide"></button>
         </div>
 
-        <button id="playBtn" class="btn btn-primary">
-          <span>Карай</span><kbd>Enter</kbd>
-        </button>
-
-        <div class="controls">
-          <div class="ctrl"><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span>Завиване</span></div>
-          <div class="ctrl"><span class="keys"><kbd>↑</kbd></span><span>Газ</span></div>
-          <div class="ctrl"><span class="keys"><kbd>↓</kbd></span><span>Спирачка</span></div>
-          <div class="ctrl"><span class="keys"><kbd class="wide">Space</kbd></span><span>Нитро</span></div>
-          <div class="ctrl"><span class="keys"><kbd>P</kbd></span><span>Пауза</span></div>
-          <div class="ctrl"><span class="keys"><kbd>M</kbd></span><span>Звук</span></div>
+        <div id="tab-settings" class="tab" role="tabpanel">
+          <h2>Графика</h2>
+          <div class="setting">
+            <span>Качество</span>
+            <div class="seg" id="setQuality">
+              <button data-v="low">Ниско</button><button data-v="medium">Средно</button><button data-v="high">Високо</button>
+            </div>
+          </div>
+          <p class="setting-note">„Ниско“ изключва сенките и блясъка на светлините. Ползвай го на по-слаби компютри и телефони.</p>
+          <h2>Звук</h2>
+          <div class="setting">
+            <label for="setVolume">Сила</label>
+            <input id="setVolume" type="range" min="0" max="1" step="0.05">
+          </div>
+          <h2>Камера</h2>
+          <div class="setting">
+            <span>Изглед</span>
+            <div class="seg" id="setCamera">
+              <button data-v="0">Отзад</button><button data-v="1">Далече</button><button data-v="2">Капак</button>
+            </div>
+          </div>
+          <h2>Управление</h2>
+          <dl class="keys">
+            <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Смяна на лентата</dd>
+            <dt><kbd>↑</kbd></dt><dd>Газ</dd>
+            <dt><kbd>↓</kbd></dt><dd>Спирачка</dd>
+            <dt><kbd>Space</kbd></dt><dd>Нитро</dd>
+            <dt><kbd>H</kbd></dt><dd>Клаксон: колата отпред се отбива</dd>
+            <dt><kbd>C</kbd></dt><dd>Смяна на камерата</dd>
+            <dt><kbd>P</kbd></dt><dd>Пауза</dd>
+            <dt><kbd>M</kbd></dt><dd>Без звук</dd>
+          </dl>
+          <h2>Прогрес</h2>
+          <button id="resetBtn" class="btn danger">Изтрий прогреса</button>
         </div>
-        <p class="hint">Минавай <b>на косъм</b> покрай колите за бонус точки, комбо и нитро.</p>
       </div>
     </section>
 
     <!-- HUD -->
     <div id="hud">
-      <div class="hud-top">
-        <div class="panel glass score-panel">
-          <span class="label">Точки</span>
-          <div class="score-row">
-            <span id="score" class="num big">0</span>
-            <span id="mult" class="mult">x1.0</span>
-          </div>
-          <div class="combo"><i id="comboFill"></i></div>
-        </div>
-
-        <div class="panel glass center-panel">
-          <div><span class="label">Разстояние</span><span id="dist" class="num">0.00 km</span></div>
-          <div class="sep"></div>
-          <div><span class="label">Монети</span><span id="coins" class="num">0</span></div>
-        </div>
-
-        <div class="right-col">
-          <div class="icon-row">
-            <button id="btnSound" class="icon-btn glass" aria-label="Звук" title="Звук (M)">
-              <svg viewBox="0 0 24 24" class="ic-on"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none"/></svg>
-              <svg viewBox="0 0 24 24" class="ic-off"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6" fill="none"/></svg>
-            </button>
-            <button id="btnGlow" class="icon-btn glass" aria-label="Неонов блясък" title="Неонов блясък (G)">
-              <svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/></svg>
-            </button>
-            <button id="btnPause" class="icon-btn glass" aria-label="Пауза" title="Пауза (P)">
-              <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
-            </button>
-          </div>
-          <div class="panel glass best-panel">
-            <span class="label">Рекорд</span>
-            <span id="best" class="num">0</span>
-          </div>
-        </div>
+      <div class="hud-tl">
+        <div id="score" class="score">0</div>
+        <div id="combo" class="combo"></div>
       </div>
-
+      <div class="hud-tc">
+        <div id="timer" class="timer"></div>
+        <div id="dist" class="dist"></div>
+        <div id="laneBonus" class="lane-bonus">Насрещно платно · точки ×2</div>
+      </div>
+      <div class="hud-tr">
+        <button id="btnHorn" class="icon-btn touch-only" aria-label="Клаксон">
+          <svg viewBox="0 0 24 24"><path d="M3 10v4h3l5 4V6L6 10H3z"/><path d="M15 9l4-2M15 12h5M15 15l4 2"/></svg>
+        </button>
+        <button id="btnCam" class="icon-btn" aria-label="Смени камерата (C)" title="Камера (C)">
+          <svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="1.5"/><path d="M16 11l5-3v8l-5-3"/></svg>
+        </button>
+        <button id="btnPause" class="icon-btn" aria-label="Пауза (P)" title="Пауза (P)">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
+        </button>
+      </div>
       <div id="popups"></div>
       <div id="countdown"></div>
-
-      <div class="hud-bottom">
-        <div id="nitroBox" class="panel glass nitro">
-          <div class="nitro-head"><span class="label">Нитро</span><kbd>Space</kbd></div>
-          <div class="nitro-bar"><i id="nitroFill"></i><div class="segs"></div></div>
+      <div class="cluster">
+        <div id="tach" class="tach" aria-hidden="true"></div>
+        <div class="speed-row">
+          <span id="speedNum">0</span>
+          <span class="unit">км/ч</span>
+          <span id="gearNum" class="gear">1</span>
         </div>
-
-        <div class="speedo">
-          <svg viewBox="0 0 200 200" aria-hidden="true">
-            <defs>
-              <linearGradient id="spdGrad" x1="0" y1="1" x2="1" y2="0">
-                <stop offset="0" stop-color="#22e4ff"/>
-                <stop offset=".55" stop-color="#8b5cff"/>
-                <stop offset="1" stop-color="#ff2f8e"/>
-              </linearGradient>
-              <filter id="glowF" x="-30%" y="-30%" width="160%" height="160%">
-                <feGaussianBlur stdDeviation="3" result="b"/>
-                <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-              </filter>
-            </defs>
-            <circle cx="100" cy="100" r="94" class="speedo-bg"/>
-            <circle cx="100" cy="100" r="80" class="arc-track" transform="rotate(135 100 100)" stroke-dasharray="377 503"/>
-            <circle id="speedFill" cx="100" cy="100" r="80" class="arc-fill" transform="rotate(135 100 100)" stroke-dasharray="0 503" filter="url(#glowF)"/>
-            <g id="ticks"></g>
-            <g id="needle" transform="rotate(135 100 100)"><line x1="150" y1="100" x2="182" y2="100"/></g>
-          </svg>
-          <div class="speedo-read">
-            <span id="speedNum">0</span>
-            <small>км/ч</small>
-            <span class="gear"><b id="gearNum">1</b>ПРЕДАВКА</span>
-          </div>
+        <div class="nitro">
+          <span>N₂O</span>
+          <div class="nbar"><i id="nitroFill"></i></div>
         </div>
       </div>
     </div>
 
     <!-- Пауза -->
     <section id="pause" class="screen dim">
-      <div class="card glass">
+      <div class="card">
         <h2>Пауза</h2>
         <div class="btn-col">
-          <button id="resumeBtn" class="btn btn-primary"><span>Продължи</span><kbd>P</kbd></button>
-          <button id="restartBtn" class="btn btn-ghost"><span>Започни отначало</span><kbd>R</kbd></button>
-          <button id="pauseMenuBtn" class="btn btn-ghost"><span>Главно меню</span></button>
+          <button id="resumeBtn" class="btn primary"><span>Продължи</span><kbd>P</kbd></button>
+          <button id="restartBtn" class="btn"><span>Отначало</span><kbd>R</kbd></button>
+          <button id="pauseMenuBtn" class="btn"><span>Към менюто</span><kbd>Esc</kbd></button>
         </div>
       </div>
     </section>
 
-    <!-- Край -->
+    <!-- Резултат -->
     <section id="over" class="screen dim">
-      <div class="card glass over-card">
-        <span class="kicker">Катастрофа</span>
-        <h2>Край на играта</h2>
+      <div class="card results">
+        <p id="overReason" class="reason">Катастрофа</p>
         <div class="final">
-          <span id="overScore" class="num">0</span>
-          <span id="overRecord" class="record-badge">Нов рекорд!</span>
+          <span id="overScore">0</span>
+          <span id="overRecord" class="record">Нов рекорд</span>
         </div>
-        <div class="stats">
-          <div><span class="label">Разстояние</span><b id="statDist" class="num">0</b></div>
-          <div><span class="label">Макс. скорост</span><b id="statSpeed" class="num">0</b></div>
-          <div><span class="label">На косъм</span><b id="statNear" class="num">0</b></div>
-          <div><span class="label">Монети</span><b id="statCoins" class="num">0</b></div>
-        </div>
-        <p class="over-best">Рекорд: <b id="overBest" class="num">0</b></p>
+        <dl class="rows">
+          <dt>Разстояние</dt><dd id="statDist">0</dd>
+          <dt>Максимална скорост</dt><dd id="statSpeed">0</dd>
+          <dt>Минавания на косъм</dt><dd id="statNear">0</dd>
+          <dt>Рекорд</dt><dd id="overBest">0</dd>
+          <dt class="earned">Спечелени</dt><dd id="statCash" class="earned">0 €</dd>
+        </dl>
         <div class="btn-col">
-          <button id="againBtn" class="btn btn-primary"><span>Още веднъж</span><kbd>Enter</kbd></button>
-          <button id="overMenuBtn" class="btn btn-ghost"><span>Главно меню</span></button>
+          <button id="againBtn" class="btn primary"><span>Още веднъж</span><kbd>Enter</kbd></button>
+          <button id="overGarageBtn" class="btn"><span>Гараж</span></button>
+          <button id="overMenuBtn" class="btn"><span>Към менюто</span></button>
         </div>
       </div>
     </section>
+
+    <dialog id="confirmReset" class="confirm">
+      <form method="dialog">
+        <h2>Изтриване на прогреса</h2>
+        <p>Губиш колите, подобренията, парите и рекордите. Това не може да се върне.</p>
+        <div class="btn-row">
+          <button value="cancel" class="btn">Откажи</button>
+          <button value="ok" class="btn danger">Изтрий</button>
+        </div>
+      </form>
+    </dialog>
 
     <div id="flash"></div>
 
-    <!-- Сензорно управление -->
     <div id="touch" class="touch">
       <div class="touch-left">
         <button class="tbtn" data-key="left" aria-label="Наляво"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
         <button class="tbtn" data-key="right" aria-label="Надясно"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
       <div class="touch-right">
-        <button class="tbtn small" data-key="brake" aria-label="Спирачка">СТОП</button>
-        <button class="tbtn nitro-btn" data-key="nitro" aria-label="Нитро">N₂O</button>
+        <button class="tbtn small" data-key="brake" aria-label="Спирачка">Спирачка</button>
+        <button class="tbtn small" data-key="nitro" aria-label="Нитро">N₂O</button>
         <button class="tbtn" data-key="gas" aria-label="Газ"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
       </div>
     </div>

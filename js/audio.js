@@ -119,18 +119,45 @@ export class GameAudio {
     o.stop(t + dur + 0.05);
   }
 
-  coin() {
-    this.tone(1046, 0.09, 0.12, 'square');
-    this.tone(1568, 0.16, 0.1, 'square', 0.07);
+  horn() {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 1800;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+    g.gain.setValueAtTime(0.16, t + 0.38);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    f.connect(g).connect(this.master);
+    for (const fr of [415, 523]) {
+      const o = ctx.createOscillator();
+      o.type = 'square';
+      o.frequency.value = fr;
+      o.connect(f);
+      o.start(t);
+      o.stop(t + 0.5);
+    }
+  }
+  checkpoint() {
+    this.tone(784, 0.12, 0.15, 'triangle');
+    this.tone(1175, 0.25, 0.15, 'triangle', 0.1);
+  }
+  purchase() {
+    this.tone(660, 0.08, 0.1, 'triangle');
+    this.tone(990, 0.18, 0.1, 'triangle', 0.08);
+  }
+  setVolume(v) {
+    this.vol = v * 0.8;
+    if (this.master && !this.muted) this.master.gain.setTargetAtTime(this.vol, this.ctx.currentTime, 0.05);
   }
   nearMiss() {
     this.burst({ type: 'bandpass', freq: 300, to: 2600, q: 1.5, dur: 0.38, vol: 0.7 });
   }
   nitroStart() {
     this.burst({ type: 'highpass', freq: 800, to: 5000, q: 0.8, dur: 0.5, vol: 0.4 });
-  }
-  pickupNitro() {
-    this.tone(440, 0.25, 0.15, 'sawtooth', 0, 1320);
   }
   crash() {
     this.burst({ type: 'lowpass', freq: 1800, to: 120, q: 0.7, dur: 1.3, vol: 1 });
