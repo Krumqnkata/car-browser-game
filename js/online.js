@@ -1,7 +1,7 @@
 // Онлайн класиране и запазване в облака чрез Firebase. Включва се само ако има firebase-config.js.
 import { FIREBASE_CONFIG } from './firebase-config.js';
 
-const V = '12.6.0';
+const V = '13.5.0';
 const CDN = `https://www.gstatic.com/firebasejs/${V}`;
 let fb = null;
 

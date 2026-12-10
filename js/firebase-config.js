@@ -1,11 +1,16 @@
-// Firebase е по желание. Без него играта работи нормално, а класирането и прогресът са само в браузъра.
+// Firebase за онлайн класиране, вход и запазване в облака.
 //
-// За онлайн класиране и запазване в облака:
-// 1. https://console.firebase.google.com → Add project
-// 2. Build → Authentication → Sign-in method: включи Anonymous, Email/Password и Google
-// 3. Build → Firestore Database → Create database, после Rules: постави съдържанието на firestore.rules
-// 4. Project settings → Your apps → Web (</>) → копирай firebaseConfig и го постави тук вместо null
-// 5. Authentication → Settings → Authorized domains: добави krumqnkata.github.io
+// Настройки в https://console.firebase.google.com (проект car-game-1269a):
+// - Authentication → Sign-in method: включени Anonymous, Email/Password и Google
+// - Firestore Database: правилата от firestore.rules
+// - Authentication → Settings → Authorized domains: krumqnkata.github.io
 //
 // Тези ключове не са тайна: в уеб приложение те винаги се виждат. Защитата е в firestore.rules.
-export const FIREBASE_CONFIG = null;
+export const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyA3bbWYx8NEigNLSbN-v2WGasOwsdZOC9o',
+  authDomain: 'car-game-1269a.firebaseapp.com',
+  projectId: 'car-game-1269a',
+  storageBucket: 'car-game-1269a.firebasestorage.app',
+  messagingSenderId: '83401640555',
+  appId: '1:83401640555:web:8c0e7bd8cae77b23443f2e',
+};
