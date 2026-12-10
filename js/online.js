@@ -22,8 +22,15 @@ export async function initOnline() {
     ]);
     const a = app.initializeApp(FIREBASE_CONFIG);
     fb = { auth, fs, a: auth.getAuth(a), db: fs.getFirestore(a) };
-    if (!fb.a.currentUser) await auth.signInAnonymously(fb.a);
     await fb.a.authStateReady?.();
+    // анонимен вход, ако е включен в конзолата; без него класирането пак се чете
+    if (!fb.a.currentUser) {
+      try {
+        await auth.signInAnonymously(fb.a);
+      } catch (err) {
+        online.anonError = err.code;
+      }
+    }
     online.user = fb.a.currentUser;
     online.ready = true;
     return true;
@@ -109,14 +116,16 @@ export async function resetPassword(email) {
 export async function signOutUser() {
   if (!fb) return;
   await fb.auth.signOut(fb.a);
-  await fb.auth.signInAnonymously(fb.a);
+  try {
+    await fb.auth.signInAnonymously(fb.a);
+  } catch {}
   online.user = fb.a.currentUser;
 }
 
-export const accountLabel = () => online.user?.email || online.user?.displayName || null;
+export const accountLabel = () => (online.user && !online.user.isAnonymous ? online.user.email || online.user.displayName || 'Google' : null);
 
 export async function submitScore(mode, entry) {
-  if (!online.ready) return;
+  if (!online.ready || !online.user) return;
   const { fs, db } = fb;
   const ref = fs.doc(db, 'leaderboard', mode, 'entries', online.user.uid);
   try {
@@ -134,7 +143,7 @@ export async function topScores(mode, n = 10) {
   try {
     const q = fs.query(fs.collection(db, 'leaderboard', mode, 'entries'), fs.orderBy('score', 'desc'), fs.limit(n));
     const snap = await fs.getDocs(q);
-    return snap.docs.map((d) => ({ ...d.data(), me: d.id === online.user.uid }));
+    return snap.docs.map((d) => ({ ...d.data(), me: d.id === online.user?.uid }));
   } catch (err) {
     console.warn('Класирането не се зареди:', err);
     return null;
@@ -142,7 +151,7 @@ export async function topScores(mode, n = 10) {
 }
 
 export async function saveCloud(profile) {
-  if (!online.ready) return;
+  if (!online.ready || !online.user) return;
   const { fs, db } = fb;
   try {
     await fs.setDoc(fs.doc(db, 'saves', online.user.uid), { profile: JSON.stringify(profile), at: fs.serverTimestamp() });
@@ -152,7 +161,7 @@ export async function saveCloud(profile) {
 }
 
 export async function loadCloud() {
-  if (!online.ready) return null;
+  if (!online.ready || !online.user) return null;
   const { fs, db } = fb;
   try {
     const snap = await fs.getDoc(fs.doc(db, 'saves', online.user.uid));

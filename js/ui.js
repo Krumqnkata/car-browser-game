@@ -316,7 +316,7 @@ export class UI {
       return;
     }
     box.innerHTML = `
-      <p>Играеш анонимно. Влез, за да имаш същия прогрес на телефона и компютъра.</p>
+      <p>${st.anon ? 'Играеш анонимно. ' : ''}Влез, за да си в онлайн класирането и да имаш същия прогрес на телефона и компютъра.</p>
       <form id="authForm" class="auth-form">
         <label>Имейл <input id="authEmail" type="email" autocomplete="username" required></label>
         <label>Парола <input id="authPass" type="password" autocomplete="current-password" minlength="6" required></label>

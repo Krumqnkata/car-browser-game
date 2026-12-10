@@ -211,7 +211,7 @@ const app = {
   get onlineEnabled() {
     return online.ready;
   },
-  onlineStatus: () => ({ enabled: online.enabled, ready: online.ready, account: accountLabel() }),
+  onlineStatus: () => ({ enabled: online.enabled, ready: online.ready, account: accountLabel(), anon: !!online.user?.isAnonymous }),
   async emailAuth(action, email, pass) {
     const r = action === 'register' ? await registerEmail(email, pass) : await signInEmail(email, pass);
     if (r.error) return r.error;

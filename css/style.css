@@ -514,3 +514,5 @@ body.is-touch .radio-label { bottom: calc(96px + var(--safe-b)); }
   .wallet span { display: none; }
 }
 .dot[hidden] { display: none; }
+
+.leaderboard li.empty { display: block; }
