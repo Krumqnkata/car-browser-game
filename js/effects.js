@@ -102,6 +102,78 @@ export class Sparks {
   }
 }
 
+// Черен пушек от дизела: облачета, които растат, избледняват и остават назад по пътя
+let smokeTex = null;
+function smokeTexture() {
+  if (smokeTex) return smokeTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 6; i++) {
+    const x = 32 + (Math.random() - 0.5) * 18, y = 32 + (Math.random() - 0.5) * 18, r = 14 + Math.random() * 12;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+  }
+  return (smokeTex = new THREE.CanvasTexture(c));
+}
+
+export class Smoke {
+  constructor(scene, n = 48) {
+    this.items = [];
+    this.next = 0;
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTexture(), color: 0x1c1c1c, transparent: true, opacity: 0, depthWrite: false }));
+      s.visible = false;
+      scene.add(s);
+      this.items.push({ s, life: 0, max: 1, vx: 0, vy: 0, vz: 0, grow: 1 });
+    }
+  }
+
+  puff(x, y, z, { dark = 0.12, size = 0.6, life = 1.6, vz = 2 } = {}) {
+    const it = this.items[this.next];
+    this.next = (this.next + 1) % this.items.length;
+    it.s.position.set(x + (Math.random() - 0.5) * 0.2, y, z);
+    it.s.scale.setScalar(size);
+    it.s.material.color.setScalar(dark);
+    it.s.material.rotation = Math.random() * 6.28;
+    it.s.visible = true;
+    it.life = it.max = life * (0.8 + Math.random() * 0.4);
+    it.vx = (Math.random() - 0.5) * 0.8;
+    it.vy = 0.5 + Math.random() * 0.6;
+    it.vz = vz;
+    it.grow = 1.8 + Math.random();
+  }
+
+  update(dt, dz) {
+    for (const it of this.items) {
+      if (it.life <= 0) continue;
+      it.life -= dt;
+      if (it.life <= 0) {
+        it.s.visible = false;
+        continue;
+      }
+      const p = it.s.position;
+      p.x += it.vx * dt;
+      p.y += it.vy * dt;
+      p.z += it.vz * dt + dz;
+      it.vz *= Math.exp(-1.6 * dt);
+      it.s.scale.multiplyScalar(1 + it.grow * dt);
+      const f = it.life / it.max;
+      it.s.material.opacity = Math.min(0.92, f * 1.4);
+    }
+  }
+
+  clear() {
+    for (const it of this.items) {
+      it.life = 0;
+      it.s.visible = false;
+    }
+  }
+}
+
 export class SpeedLines {
   constructor(scene, n = 90) {
     this.n = n;

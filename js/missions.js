@@ -21,7 +21,7 @@ export function newMission(exclude = []) {
   // по-лесните цели се падат по-често
   const i = Math.min(p.targets.length - 1, Math.floor(Math.pow(Math.random(), 1.6) * p.targets.length));
   const target = p.targets[i];
-  return { type: p.type, target, reward: Math.round(p.reward(target) / 10) * 10, text: p.text(target), progress: 0 };
+  return { type: p.type, target, reward: Math.round((p.reward(target) * 0.8) / 10) * 10, text: p.text(target), progress: 0 };
 }
 
 export function ensureMissions(profile) {

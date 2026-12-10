@@ -30,6 +30,7 @@ export class Traffic {
     this.active = [];
     this.pool = {};
     this.time = 0;
+    this.copMax = 52;
     this.configure({});
   }
 
@@ -79,8 +80,8 @@ export class Traffic {
     return false;
   }
 
-  trySpawn(diff) {
-    const z = SPAWN_Z - Math.random() * 60;
+  trySpawn(diff, zAt = null) {
+    const z = zAt ?? SPAWN_Z - Math.random() * 60;
     const near = new Set();
     for (const v of this.active) {
       if (Math.abs(v.z - z) < 18 + v.halfL) {
@@ -124,6 +125,11 @@ export class Traffic {
     return false;
   }
 
+  // пълен път още от старта: колите се разпръскват напред по пътя
+  prefill(diff, n = 9) {
+    for (let i = 0; i < n * 3 && this.active.length < n; i++) this.trySpawn(diff, -80 - Math.random() * 200);
+  }
+
   startLaneChange(v, to, delay = 0.9) {
     if (to < 0 || to > 3 || this.dirs[to] !== v.dir || this.occupied(to, v.z, 16, v)) return false;
     v.lc = { from: v.x, to, dir: Math.sign(to - v.lane), t: 0.9 - delay };
@@ -156,7 +162,7 @@ export class Traffic {
     const v = this.get('police');
     let lane = 0;
     LANES.forEach((x, i) => { if (Math.abs(x - P.x) < Math.abs(LANES[lane] - P.x)) lane = i; });
-    Object.assign(v, { chaser: true, lane, dir: 1, x: LANES[lane], z: 75, yaw: 0, lc: null, wrecked: false, spinV: 0, passed: true, minGap: Infinity, base: 0, speed: P.speed + 8 });
+    Object.assign(v, { chaser: true, lane, dir: 1, x: LANES[lane], z: 95, yaw: 0, lc: null, wrecked: false, spinV: 0, passed: true, minGap: Infinity, base: 0, speed: Math.min(P.speed + 4, this.copMax) });
     v.group.position.set(v.x, 0, v.z);
     v.group.rotation.set(0, 0, 0);
     setBlinkers(v, false, false);
@@ -169,8 +175,12 @@ export class Traffic {
   }
 
   updateChaser(v, dt, P, ev) {
-    const desired = Math.min(P.speed + (v.z > 25 ? 15 : v.z > 8 ? 7 : 1.5), 94);
-    v.speed += THREE.MathUtils.clamp(desired - v.speed, -16 * dt, 9 * dt);
+    // патрулката има таван на скоростта и ускорява като истинска кола: ако караш бързо, ѝ бягаш
+    // зад играча държи около 2 м дистанция (не те блъска, а те притиска)
+    const gap = v.z - v.halfL - P.halfL;
+    const behindMe = Math.abs(v.x - P.x) < v.halfW + P.halfW + 0.4;
+    const desired = Math.min(behindMe && gap < 2.5 ? P.speed - (2.5 - gap) * 2 : P.speed + (gap > 25 ? 12 : gap > 8 ? 5 : 1.5), this.copMax);
+    v.speed += THREE.MathUtils.clamp(desired - v.speed, -14 * dt, 4.2 * dt * Math.max(0.25, 1 - (v.speed / (this.copMax + 4)) ** 2));
     // заобикаля колите пред себе си, иначе се лепи за играча
     let tx = P.x;
     const blocked = (x) => this.active.some((o) => o !== v && !o.chaser && Math.abs(o.x - x) < 2 && o.z < v.z && v.z - o.z < 20 + o.halfL);
@@ -195,14 +205,14 @@ export class Traffic {
       }
     }
     const behind = v.z;
-    if (behind > -3 && behind < v.halfL + P.halfL + 3.5 && Math.abs(v.x - P.x) < 3) ev.copClose = true;
+    if (behind > -3 && behind < v.halfL + P.halfL + 6 && Math.abs(v.x - P.x) < 3) ev.copClose = true;
     ev.copDist = Math.min(ev.copDist ?? Infinity, Math.max(0, behind - v.halfL - P.halfL));
   }
 
   update(dt, P, diff, allowSpawn) {
     this.time += dt;
     const ev = { crash: null, nearMiss: 0, oncoming: 0, escaped: 0, copCrash: 0, copClose: false, copDist: null };
-    const target = Math.round((6 + diff * 12) * this.density);
+    const target = Math.round((11 + diff * 11) * this.density);
     this.spawnCd -= dt;
     if (allowSpawn && this.active.length < target && this.spawnCd <= 0) {
       this.spawnCd = this.trySpawn(diff) ? rand(0.25, 0.8) * (1 - diff * 0.5) : 0.12;
@@ -283,8 +293,8 @@ export class Traffic {
         }
       }
 
-      if (v.chaser && v.z > 170 && !v.wrecked) ev.escaped++;
-      if ((v.chaser ? v.z > 170 : v.z > 45) || v.z < -480) {
+      if (v.chaser && v.z > 150 && !v.wrecked) ev.escaped++;
+      if ((v.chaser ? v.z > 150 : v.z > 45) || v.z < -480) {
         v.chaser = false;
         this.release(v);
         this.active.splice(i, 1);

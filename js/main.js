@@ -7,11 +7,11 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { World, SHOULDER } from './world.js';
 import { createVehicle, createModelVehicle, loadCarModel, disposeVehicle, spinWheels, setBrake, setBlinkers, setNight } from './vehicles.js';
 import { Traffic } from './traffic.js';
-import { Sparks, SpeedLines } from './effects.js';
+import { Sparks, SpeedLines, Smoke } from './effects.js';
 import { GameAudio } from './audio.js';
 import { Radio } from './radio.js';
 import { UI, money } from './ui.js';
-import { CARS, PAINTS, MAPS, carStats, upgradeCost, MAX_LEVEL } from './data.js';
+import { CARS, PAINTS, MAPS, carStats, upgradeCost, MAX_LEVEL, DRAG_POW } from './data.js';
 import { loadProfile, saveProfile, mergeProfile, today } from './profile.js';
 import { ensureMissions, checkMissions, replaceDone } from './missions.js';
 import { online, initOnline, submitScore, topScores, saveCloud, loadCloud, signInGoogle, registerEmail, signInEmail, resetPassword, signOutUser, accountLabel } from './online.js';
@@ -79,6 +79,7 @@ applyQuality();
 const traffic = new Traffic(scene);
 const sparks = new Sparks(scene);
 const speedLines = new SpeedLines(scene);
+const smoke = new Smoke(scene);
 const audio = new GameAudio();
 audio.muted = !!S().muted;
 audio.vol = S().volume * 0.8;
@@ -121,10 +122,15 @@ const save = () => {
   }
 };
 const paintOf = (c) => PAINTS[profile.paints[c.id] ?? c.paint].hex;
+// по-трудните карти (и дъждът) дават повече точки
+const mapMultiplier = () => {
+  const m = MAPS.find((x) => x.id === profile.map);
+  return Math.round(((m?.mult || 1) + (!m?.fixedWeather && profile.weather === 'rain' ? 0.2 : 0)) * 100) / 100;
+};
 const isRural = () => profile.map === 'tracia' || profile.map === 'desert';
 const trafficCfg = () => ({
   twoWay: profile.mode === 'twoway',
-  density: profile.mode === 'free' ? 0.45 : profile.mode === 'police' ? 0.9 : 1,
+  density: (profile.mode === 'free' ? 0.45 : profile.mode === 'police' ? 0.9 : 1) * (profile.map === 'city' ? 1.2 : 1),
   city: profile.map === 'city',
   rural: isRural(),
 });
@@ -399,6 +405,7 @@ radio.onChange = (s, status) => ui.radioLabel(s, status);
 function resetRun() {
   traffic.reset();
   sparks.clear();
+  smoke.clear();
   world.clearCheckpoints();
   Object.assign(P, { vx: 0, nitro: 1, nitroOn: false, spin: 0, spinV: 0, scrape: 0, bump: 0 });
   Object.assign(st, {
@@ -406,8 +413,9 @@ function resetRun() {
     timeLeft: profile.mode === 'time' ? 45 : null, nextCp: 1500, cpCount: 0, cpSpawned: false,
     nextRadar: 900 + Math.random() * 600, radarSpawned: false, radarBest: 0,
     potholes: 0, fine: 0, flashed: 0, escaped: 0, copCrash: 0, oncomingDist: 0, thanked: false,
-    copCd: 5, busted: 0, copDist: null,
+    copCd: 15, busted: 0, copDist: null, smokeShown: false,
     fuse: 3, grace: 5, minKmh: 90, missionCheck: 0,
+    mapMult: mapMultiplier(),
   });
   for (const m of profile.missions) m.liveShown = m.done;
 }
@@ -420,6 +428,7 @@ function startRun() {
   stats = carStats(car, profile.upgrades[car.id]);
   traffic.configure(trafficCfg());
   resetRun();
+  traffic.prefill(0, Math.round(9 * trafficCfg().density));
   P.x = 1.75;
   P.speed = Math.min(P.speed, 22);
   state = 'countdown';
@@ -527,7 +536,7 @@ function finishRun(reason) {
   // глоби: за джанти от дупките, а ако те хване КАТ - акт
   const busted = mode === 'police' && reason && J.BUSTED.includes(reason);
   const fine = st.fine + (busted ? 500 : 0);
-  const cash = Math.round(st.score / (mode === 'free' ? 20 : 10)) + missionCash - fine;
+  const cash = Math.round(st.score / (mode === 'free' ? 30 : 15)) + missionCash - fine;
   profile.cash = Math.max(0, profile.cash + cash);
   const t = profile.totals;
   t.dist += st.dist;
@@ -624,12 +633,14 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- Физика ---------- */
-const GEARS = [0, 55, 95, 140, 185, 235, 400];
+// Границите на предавките са част от максималната скорост на колата
+const GEARS = [0, 0.2, 0.36, 0.53, 0.7, 0.86, 1.4];
 function gearInfo(kmh) {
   if (car.electric) return { gear: 1, rpm: Math.min(1, kmh / (stats.vmax * 3.6 * 1.2)) };
+  const vk = stats.vmax * 3.6;
   let g = 1;
-  while (g < GEARS.length - 1 && kmh >= GEARS[g]) g++;
-  const lo = GEARS[g - 1], hi = Math.min(GEARS[g], stats.vmax * 3.6 * 1.25);
+  while (g < GEARS.length - 1 && kmh >= GEARS[g] * vk) g++;
+  const lo = GEARS[g - 1] * vk, hi = GEARS[g] * vk;
   return { gear: g, rpm: Math.min(1, 0.2 + 0.8 * Math.max(0, (kmh - lo) / Math.max(1, hi - lo))) };
 }
 
@@ -662,17 +673,23 @@ function updatePlayer(dt) {
   if (P.nitroOn) P.nitro = Math.max(0, P.nitro - dt / stats.nitro);
   else P.nitro = Math.min(1, P.nitro + dt * 0.01);
 
+  // Ускорението зависи от мощността (времето за 0–100) и пада с квадрата на скоростта.
+  // Без газ колата държи около 60% от максималната скорост, като круиз контрол.
   const vmax = stats.vmax;
-  let target = input.gas ? vmax : vmax * 0.68;
-  if (P.nitroOn) target = vmax * 1.25;
+  const top = P.nitroOn ? vmax * 1.18 : vmax;
+  const cruise = vmax * 0.6;
+  let thr = input.gas ? 1 : P.speed < cruise ? 0.45 : 0;
+  if (P.nitroOn) thr = 1.7;
   P.braking = input.brake;
   if (input.brake) P.speed -= stats.brake * dt;
-  else if (P.speed < target) {
-    // електрическата дърпа с пълна сила от нула
-    const curve = car.electric ? 1 : 0.35 + 0.9 * Math.pow(Math.max(0, 1 - P.speed / target), 0.6);
-    const acc = P.nitroOn ? stats.accel * 1.8 : stats.accel * curve;
-    P.speed = Math.min(target, P.speed + acc * dt);
-  } else P.speed = Math.max(target, P.speed - 6 * dt);
+  else if (thr > 0 && P.speed < top) {
+    const acc = stats.accel * thr * Math.max(0, 1 - (P.speed / top) ** DRAG_POW);
+    P.speed += acc * dt;
+    if (!input.gas && !P.nitroOn) P.speed = Math.min(P.speed, cruise);
+  } else {
+    // по инерция: съпротивление на въздуха и търкаляне
+    P.speed -= (0.6 + P.speed * P.speed * 0.0009) * dt + (P.speed > top ? 3 * dt : 0);
+  }
   P.speed = Math.max(12, P.speed);
 }
 
@@ -682,7 +699,7 @@ function updateScore(dt, ev) {
   st.topKmh = Math.max(st.topKmh, kmh);
   const onc = profile.mode === 'twoway' && P.x < -0.3 && kmh > 80;
   if (onc) st.oncomingDist += P.speed * dt;
-  if (kmh > 80) st.score += P.speed * dt * (kmh / 100) * st.mult * 0.5 * (onc ? 2 : 1);
+  if (kmh > 80) st.score += P.speed * dt * (kmh / 100) * st.mult * 0.5 * (onc ? 2 : 1) * st.mapMult;
 
   for (let i = 0; i < ev.nearMiss; i++) {
     st.combo++;
@@ -691,7 +708,7 @@ function updateScore(dt, ev) {
     st.comboT = 1;
     st.mult = 1 + Math.min(st.combo, 8) * 0.5;
     const isOnc = i < ev.oncoming;
-    const bonus = Math.round(100 * st.mult * (isOnc ? 2 : 1));
+    const bonus = Math.round(100 * st.mult * (isOnc ? 2 : 1) * st.mapMult);
     st.score += bonus;
     P.nitro = Math.min(1, P.nitro + 0.15);
     lastNearT = time;
@@ -745,7 +762,7 @@ function updateRadar() {
     audio.shutter();
     ui.flash();
     if (kmh > 140) {
-      const bonus = Math.round((kmh - 120) * 9);
+      const bonus = Math.round((kmh - 120) * 9 * st.mapMult);
       st.score += bonus;
       ui.popup(`Радар: ${kmh} км/ч`, `+${bonus} · ${J.pick(J.RADAR)}`, 'info');
       if (profile.mode === 'police') st.copCd = Math.min(st.copCd, 2);
@@ -767,7 +784,7 @@ function updateTimeMode(dt) {
     st.timeLeft += add;
     st.nextCp += 1500;
     st.cpSpawned = false;
-    st.score += 500 * st.cpCount;
+    st.score += 500 * st.cpCount * st.mapMult;
     ui.popup(`+${add} с`, `Контролна точка ${st.cpCount}`, 'info');
     audio.checkpoint();
   }
@@ -781,20 +798,23 @@ function updatePolice(dt, ev, diff) {
   st.copCd -= dt;
   if (st.copCd <= 0 && chasers < 1 + Math.floor(diff * 2.5)) {
     traffic.spawnChaser(P);
-    st.copCd = 14 + Math.random() * 10 - diff * 6;
+    st.copCd = 18 + Math.random() * 10 - diff * 6;
   }
   for (let i = 0; i < ev.escaped; i++) {
     st.escaped++;
-    st.score += 800;
-    ui.popup(J.pick(J.ESCAPE), '+800', 'info');
+    const b = Math.round(800 * st.mapMult);
+    st.score += b;
+    ui.popup(J.pick(J.ESCAPE), `+${b}`, 'info');
   }
   for (let i = 0; i < ev.copCrash; i++) {
     st.copCrash++;
-    st.score += 600;
+    const b = Math.round(600 * st.mapMult);
+    st.score += b;
     shake = Math.max(shake, 0.3);
-    ui.popup(J.pick(J.COP_DOWN), '+600', 'info');
+    ui.popup(J.pick(J.COP_DOWN), `+${b}`, 'info');
   }
-  st.busted = ev.copClose ? st.busted + dt / 2.5 : Math.max(0, st.busted - dt / 4);
+  traffic.copMax = 46 + diff * 14;
+  st.busted = ev.copClose ? st.busted + dt / 3 : Math.max(0, st.busted - dt / 3);
   if (st.busted >= 1) stopRun(J.pick(J.BUSTED));
   audio.siren(traffic.chasers.length ? Math.max(0.15, 1 - (ev.copDist ?? 150) / 150) : 0);
   return { dist: ev.copDist, next: Math.max(0, st.copCd), busted: Math.min(1, st.busted) };
@@ -823,6 +843,36 @@ function liveMissions(dt) {
       m.liveShown = true;
       ui.popup('Задача изпълнена', `+${money(m.reward)}`, 'info');
       audio.checkpoint();
+    }
+  }
+}
+
+// Дизелите пушат черно: облак при всяка смяна на предавка и дим при пълна газ.
+// Колкото повече чип тунинг, толкова по-черно.
+let lastGear = 1;
+let smokeT = 0;
+function updateSmoke(dt, g) {
+  if (!car.diesel || !player || (state !== 'playing' && state !== 'countdown')) {
+    lastGear = g.gear;
+    return;
+  }
+  const ex = player.def.exhaust?.[0] || [0.4, 0.3, player.halfL];
+  const heavy = 1 + (profile.upgrades[car.id]?.engine || 0) * 0.35;
+  const x = P.x + ex[0], y = ex[1] + 0.15, z = ex[2] + 0.25;
+  if (g.gear > lastGear && input.gas) {
+    // пушекът първо се влачи след колата, после изостава назад по пътя
+    for (let i = 0; i < Math.round(7 * heavy); i++) smoke.puff(x, y, z + i * 0.35, { dark: 0.03, size: 0.9 + Math.random() * 0.6, life: 2.2, vz: -P.speed * (0.8 + Math.random() * 0.15) });
+    if (!st.smokeShown && Math.random() < 0.6) {
+      st.smokeShown = true;
+      ui.popup(J.pick(J.SMOKE), '', 'info');
+    }
+  }
+  lastGear = g.gear;
+  if ((input.gas || P.nitroOn) && P.speed < stats.vmax * 0.75) {
+    smokeT -= dt;
+    if (smokeT <= 0) {
+      smokeT = 0.1 / heavy;
+      smoke.puff(x, y, z, { dark: 0.08, size: 0.55, life: 1.4, vz: -P.speed * 0.85 });
     }
   }
 }
@@ -932,6 +982,7 @@ function tick(dt) {
       }
       P.speed += (24 - P.speed) * Math.min(1, dt);
       P.x += (1.75 - P.x) * Math.min(1, dt * 2);
+      traffic.update(dt, P, 0, false);
       break;
     }
     case 'playing': {
@@ -976,13 +1027,15 @@ function tick(dt) {
   updateCarVisual(simDt);
   world.update(simDt, P.speed, camera, P.x);
   sparks.update(simDt, P.speed * simDt);
+  smoke.update(simDt, P.speed * simDt);
   speedLines.update(simDt, P.speed, state === 'playing' ? P.nitroFX : 0, camera.position.x);
   updateCamera(dt);
 
   const kmh = P.speed * 3.6;
   const g = gearInfo(kmh);
+  updateSmoke(dt, g);
   const driving = state === 'playing' || state === 'countdown' || state === 'crashing' || state === 'timeout';
-  audio.engine({ rpm: g.rpm, load: P.braking ? 0 : input.gas || P.nitroOn ? 1 : 0.45, speed01: Math.min(1, P.speed / 80), nitro: P.nitroOn, scrape: P.scrape, on: driving, electric: !!car.electric });
+  audio.engine({ rpm: g.rpm, load: P.braking ? 0 : input.gas || P.nitroOn ? 1 : 0.45, speed01: Math.min(1, P.speed / 80), nitro: P.nitroOn, scrape: P.scrape, on: driving, electric: !!car.electric, diesel: !!car.diesel });
   if (driving) {
     ui.update({ score: st.score, mult: st.mult, combo: st.combo, comboT: st.comboT, dist: st.dist, kmh, gear: g.gear, rpm: g.rpm, nitro: P.nitro, nitroOn: P.nitroOn, timeLeft: st.timeLeft, oncomingBonus: oncBonus, cop, bomb });
   }
@@ -1018,7 +1071,7 @@ function dailyBonus() {
   const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
   d.streak = d.last === y ? d.streak + 1 : 1;
   d.last = now;
-  d.lastReward = 250 * Math.min(d.streak, 7);
+  d.lastReward = 200 * Math.min(d.streak, 7);
   profile.cash += d.lastReward;
   save();
   ui.refreshMenu();

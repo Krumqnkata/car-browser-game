@@ -53,7 +53,7 @@ export class UI {
       b.innerHTML = '<span class="route"></span><b></b><small></small>';
       b.querySelector('.route').textContent = m.route;
       b.querySelector('b').textContent = m.name;
-      b.querySelector('small').textContent = `${m.time} · ${m.note}`;
+      b.querySelector('small').textContent = `${m.time} · точки ×${String(m.mult).replace('.', ',')}`;
       b.title = m.note;
       b.addEventListener('click', () => {
         b.blur();
@@ -126,7 +126,7 @@ export class UI {
     const up = p.upgrades[car.id] || {};
     const st = carStats(car, up);
     const base = carStats(car, {});
-    $('carIndex').textContent = `${this.garageIdx + 1} / ${CARS.length}`;
+    $('carIndex').textContent = `${this.garageIdx + 1} / ${CARS.length} · ${car.diesel ? 'дизел' : car.electric ? 'ток' : car.model ? '3D модел' : 'бензин'}`;
     $('carName').textContent = car.name;
     $('carNote').textContent = car.note;
     $('carCredit').textContent = car.credit ? `Модел: ${car.credit}` : '';
@@ -134,7 +134,7 @@ export class UI {
 
     const rows = [
       ['Макс. скорост', `${kmh(st.vmax)} км/ч`, base.vmax / MAXV, st.vmax / MAXV],
-      ['0–100 км/ч', `${(85 / st.accel).toFixed(1)} с`, base.accel / 20, st.accel / 20],
+      ['0–100 км/ч', `${st.t100.toFixed(1).replace('.', ',')} с`, 2.4 / base.t100, 2.4 / st.t100],
       ['Сцепление', `${Math.round(st.grip * 100)}`, base.grip / 1.6, st.grip / 1.6],
       ['100–0 км/ч', `${Math.round(1080 / st.brake)} м`, base.brake / 60, st.brake / 60],
       [car.electric ? 'Буст' : 'Нитро', `${st.nitro.toFixed(1)} с`, base.nitro / 7, st.nitro / 7],

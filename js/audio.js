@@ -36,6 +36,7 @@ export class GameAudio {
     this.osc2.type = 'square';
     const g2 = ctx.createGain();
     g2.gain.value = 0.35;
+    this.g2 = g2;
     this.osc1.connect(this.engFilter);
     this.osc2.connect(g2).connect(this.engFilter);
     this.engFilter.connect(this.engGain).connect(this.master);
@@ -69,7 +70,7 @@ export class GameAudio {
     return { src, f, g };
   }
 
-  engine({ rpm = 0, load = 0, speed01 = 0, nitro = false, scrape = 0, on = false, electric = false }) {
+  engine({ rpm = 0, load = 0, speed01 = 0, nitro = false, scrape = 0, on = false, electric = false, diesel = false }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     // електрическата кола само свири
@@ -88,10 +89,12 @@ export class GameAudio {
       this.scrape.g.gain.setTargetAtTime(on ? scrape * 0.3 : 0, t, 0.04);
       return;
     }
-    const f = 32 + rpm * 125;
+    // дизелът е по-нисък и по-грапав (повече квадратна вълна), бензинът пищи по-високо
+    const f = diesel ? 24 + rpm * 78 : 32 + rpm * 125;
+    this.g2.gain.setTargetAtTime(diesel ? 0.85 : 0.35, t, 0.1);
     this.osc1.frequency.setTargetAtTime(f, t, 0.04);
     this.osc2.frequency.setTargetAtTime(f * 0.5, t, 0.04);
-    this.engFilter.frequency.setTargetAtTime(350 + rpm * 1500 + load * 700, t, 0.06);
+    this.engFilter.frequency.setTargetAtTime(diesel ? 260 + rpm * 900 + load * 500 : 350 + rpm * 1500 + load * 700, t, 0.06);
     this.engGain.gain.setTargetAtTime(on ? 0.09 + load * 0.07 : 0, t, 0.1);
     this.wind.g.gain.setTargetAtTime(on ? speed01 * speed01 * 0.22 : 0, t, 0.2);
     this.wind.f.frequency.setTargetAtTime(400 + speed01 * 1400, t, 0.2);
