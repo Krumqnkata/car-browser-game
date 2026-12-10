@@ -16,19 +16,20 @@ export const PAINTS = [
 ];
 
 // vmax в м/с, accel в м/с², grip е множител на страничната скорост, nitro е капацитет в секунди.
+// Марките са измислени, както в GTA: формата напомня позната кола, но името и емблемите не са истински.
 export const CARS = [
-  { id: 'hatch', name: 'Компакт 1.6', type: 'hatch', price: 0, vmax: 54, accel: 8.5, grip: 1.05, brake: 30, nitro: 3.0, paint: 6,
-    note: 'Лек хечбек. Спокоен, но завива добре.' },
-  { id: 'sedan', name: 'Седан 2.0T', type: 'sedan', price: 2500, vmax: 60, accel: 10, grip: 1.0, brake: 32, nitro: 3.2, paint: 2,
-    note: 'Турбо седан за дълги разстояния.' },
-  { id: 'pickup', name: 'Пикап V6', type: 'pickup', price: 4000, vmax: 57, accel: 10.5, grip: 0.88, brake: 30, nitro: 4.2, paint: 11,
-    note: 'Тежък и бавен в завоите, но с голям резервоар за нитро.' },
-  { id: 'muscle', name: 'Мъсъл V8', type: 'muscle', price: 7000, vmax: 67, accel: 12.5, grip: 0.9, brake: 31, nitro: 3.5, paint: 9,
-    note: 'Много мощност, малко сцепление.' },
-  { id: 'coupe', name: 'Купе RS', type: 'sport', price: 11000, vmax: 72, accel: 14, grip: 1.12, brake: 36, nitro: 3.6, paint: 4,
-    note: 'Ниско и стегнато спортно купе.' },
-  { id: 'super', name: 'Супер V12', type: 'super', price: 20000, vmax: 84, accel: 17, grip: 1.2, brake: 40, nitro: 4.0, paint: 8,
-    note: 'Най-бързата кола в гаража.' },
+  { id: 'hatch', brand: 'Волтен', name: 'Волтен Компакт GTI', type: 'hatch', price: 0, vmax: 54, accel: 8.5, grip: 1.05, brake: 30, nitro: 3.0, paint: 6,
+    note: 'Германски хечбек за всеки ден. Спокоен, но завива добре.' },
+  { id: 'sedan', brand: 'Баумер', name: 'Баумер 330i', type: 'sedan', price: 2500, vmax: 60, accel: 10, grip: 1.0, brake: 32, nitro: 3.2, paint: 2,
+    note: 'Баварски седан със задно предаване и турбо.' },
+  { id: 'pickup', brand: 'Тойода', name: 'Тойода Хаулер V6', type: 'pickup', price: 4000, vmax: 57, accel: 10.5, grip: 0.88, brake: 30, nitro: 4.2, paint: 11,
+    note: 'Неубиваем пикап. Тежък в завоите, но с голям резервоар за нитро.' },
+  { id: 'muscle', brand: 'Мустар', name: 'Мустар GT V8', type: 'muscle', price: 7000, vmax: 67, accel: 12.5, grip: 0.9, brake: 31, nitro: 3.5, paint: 9,
+    note: 'Американски фастбек с V8. Много мощност, малко сцепление.' },
+  { id: 'coupe', brand: 'Пфайл', name: 'Пфайл 9R Карера', type: 'sport', price: 11000, vmax: 72, accel: 14, grip: 1.12, brake: 36, nitro: 3.6, paint: 4,
+    note: 'Двигател отзад, кръгли фарове и задно крило.' },
+  { id: 'super', brand: 'Ламбрусо', name: 'Ламбрусо Торо V12', type: 'super', price: 20000, vmax: 84, accel: 17, grip: 1.2, brake: 40, nitro: 4.0, paint: 8,
+    note: 'Италиански клин с V12 зад гърба ти. Най-бързата кола в гаража.' },
 ];
 
 export const UPGRADES = [

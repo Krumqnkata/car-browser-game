@@ -67,9 +67,12 @@
             <button id="nextCar" class="arrow" aria-label="Следваща кола"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
           </div>
           <p id="carNote" class="car-note"></p>
+          <p id="carCredit" class="car-credit"></p>
           <dl id="carStats" class="specs"></dl>
-          <h3>Боя <span id="paintName"></span></h3>
-          <div id="paints" class="paints" role="radiogroup" aria-label="Боя"></div>
+          <div id="paintBlock">
+            <h3>Боя <span id="paintName"></span></h3>
+            <div id="paints" class="paints" role="radiogroup" aria-label="Боя"></div>
+          </div>
           <div id="upgradeBlock">
             <h3>Подобрения</h3>
             <div id="upgrades" class="upgrades"></div>
@@ -109,6 +112,11 @@
             <dt><kbd>P</kbd></dt><dd>Пауза</dd>
             <dt><kbd>M</kbd></dt><dd>Без звук</dd>
           </dl>
+          <h2>Автори</h2>
+          <ul id="credits" class="credits">
+            <li>Небе, асфалт, пясък, бетон и скали: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0)</li>
+            <li>3D библиотека: <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT)</li>
+          </ul>
           <h2>Прогрес</h2>
           <button id="resetBtn" class="btn danger">Изтрий прогреса</button>
         </div>

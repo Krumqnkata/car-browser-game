@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 /* ---------- Профили на каросериите ----------
    x е по дължината (+ напред), y е височината. В света предницата гледа към -z.
@@ -14,8 +16,8 @@ export const SPECS = {
   suv:    { L: 4.75, W: 1.95, r: 0.39, xf: 1.5, xr: -1.45, c: 0.45, hn: 1.0, hb: 1.15, hr: 1.8, hd: 1.2, xw: 1.12, xrf: 0.45, xrr: -1.98, xrw: -2.22, bp: -0.22, tumble: 0.12, rails: true },
   van:    { L: 5.1, W: 1.98, r: 0.36, xf: 1.78, xr: -1.6, c: 0.38, hn: 0.98, hb: 1.15, hr: 2.15, hd: 2.0, xw: 1.6, xrf: 1.0, xrr: -2.42, xrw: -2.5, bp: 0.45, tumble: 0.06, frontOnly: true },
   pickup: { L: 5.3, W: 1.95, r: 0.4, xf: 1.75, xr: -1.6, c: 0.45, hn: 1.05, hb: 1.2, hr: 1.86, hd: 1.24, xw: 1.25, xrf: 0.66, xrr: -0.48, xrw: -0.58, bp: 0.08, tumble: 0.1, bed: true },
-  muscle: { L: 4.85, W: 1.92, r: 0.36, xf: 1.55, xr: -1.45, c: 0.3, hn: 0.8, hb: 0.9, hr: 1.3, hd: 0.98, xw: 0.55, xrf: -0.25, xrr: -1.15, xrw: -1.85, bp: null, tumble: 0.17, exhaust: true },
-  sport:  { L: 4.5, W: 1.9, r: 0.35, xf: 1.4, xr: -1.35, c: 0.28, hn: 0.62, hb: 0.86, hr: 1.22, hd: 0.95, xw: 0.75, xrf: -0.05, xrr: -0.9, xrw: -1.78, bp: null, tumble: 0.2, exhaust: true, wing: true },
+  muscle: { L: 4.85, W: 1.92, r: 0.36, xf: 1.6, xr: -1.42, c: 0.3, hn: 0.82, hb: 0.92, hr: 1.32, hd: 0.98, xw: 0.45, xrf: -0.3, xrr: -0.95, xrw: -1.95, bp: null, tumble: 0.17, exhaust: true, round: true },
+  sport:  { L: 4.5, W: 1.88, r: 0.35, xf: 1.38, xr: -1.3, c: 0.27, hn: 0.66, hb: 0.84, hr: 1.25, hd: 0.9, xw: 0.72, xrf: 0.0, xrr: -0.62, xrw: -1.98, bp: null, tumble: 0.22, exhaust: true, wing: true, round: true },
   super:  { L: 4.55, W: 1.98, r: 0.36, xf: 1.45, xr: -1.35, c: 0.26, hn: 0.5, hb: 0.7, hr: 1.12, hd: 0.92, xw: 1.1, xrf: 0.22, xrr: -0.6, xrw: -1.92, bp: null, tumble: 0.22, exhaust: true },
 };
 
@@ -48,7 +50,7 @@ const LIGHT = { night: false, tail: 0.35 };
 // Денем фаровете са изгасени, нощем светят.
 export function setNight(night) {
   LIGHT.night = night;
-  LIGHT.tail = night ? 2.2 : 0.35;
+  LIGHT.tail = night ? 1.3 : 0.25;
   mats().head.emissiveIntensity = night ? 3.2 : 0;
 }
 
@@ -169,7 +171,7 @@ function warpFactor(s, y, z) {
   let f = 1;
   if (y > s.hb) f *= 1 - s.tumble * Math.min(1, (y - s.hb) / (s.hr - s.hb));
   const t = Math.abs(z) / (s.L / 2);
-  if (t > 0.72) f *= 1 - 0.12 * Math.pow((t - 0.72) / 0.28, 2);
+  if (t > 0.66) f *= 1 - 0.15 * Math.pow((t - 0.66) / 0.34, 2);
   return f;
 }
 
@@ -267,8 +269,33 @@ function profileCar(type) {
   // Фаската добавя 5 см към контура, затова светлините са на L/2 + 8 см.
   const fz = -(L2 + 0.085);
   const hy = s.hn - 0.1;
-  for (const sx of [-1, 1]) P.head.push(box(hw * 0.46, 0.11, 0.06, sx * hw * 0.56, hy, fz));
-  P.trim.push(box(hw * 0.6, 0.13, 0.06, 0, hy - 0.08, fz + 0.005));
+  for (const sx of [-1, 1]) {
+    if (s.round) {
+      // кръгли фарове с хромиран пръстен
+      P.head.push(new THREE.CylinderGeometry(0.105, 0.105, 0.06, 20).rotateX(Math.PI / 2).translate(sx * hw * 0.64, hy + 0.01, fz - 0.005));
+      P.chrome.push(new THREE.TorusGeometry(0.11, 0.014, 6, 24).translate(sx * hw * 0.64, hy + 0.01, fz - 0.03));
+    } else {
+      P.head.push(box(hw * 0.46, 0.1, 0.06, sx * hw * 0.56, hy, fz));
+      P.trim.push(box(hw * 0.5, 0.025, 0.065, sx * hw * 0.56, hy - 0.065, fz));
+    }
+  }
+  P.trim.push(box(hw * (s.round ? 0.5 : 0.6), 0.13, 0.06, 0, hy - 0.08, fz + 0.005));
+  // калници: тъмна вътрешност зад гумите (иначе през арката се вижда цвета на колата)
+  for (const ax of [s.xf, s.xr]) P.trim.push(new THREE.CylinderGeometry(s.r + 0.075, s.r + 0.075, s.W - 0.5, 22).rotateZ(Math.PI / 2).translate(0, s.r, -ax));
+  // фуги на вратите и дръжки
+  const beltY = Math.max(s.hb, s.hd) - 0.02;
+  const seamH = beltY - (s.c + 0.12);
+  const seams = s.bp != null && !s.frontOnly ? [s.xw - 0.05, s.bp, s.xr + s.r + 0.16] : [s.xw - 0.05, s.bp != null ? s.bp - 0.1 : s.xrf - 0.6];
+  for (const sx of [-1, 1]) {
+    for (const xs of seams) {
+      const z = -xs;
+      P.trim.push(box(0.012, seamH, 0.014, sx * (halfWidth(s, s.c + 0.4, z) + 0.002), s.c + 0.12 + seamH / 2, z));
+    }
+    for (let k = 0; k < seams.length - 1; k++) {
+      const z = -(seams[k + 1] + 0.18);
+      P.chrome.push(box(0.025, 0.035, 0.2, sx * (halfWidth(s, beltY - 0.1, z) + 0.012), beltY - 0.1, z - 0.1));
+    }
+  }
   P.trim.push(box(s.W * 0.8, 0.1, 0.06, 0, s.c + 0.12, fz + 0.01));
   P.plate.push(box(0.5, 0.11, 0.02, 0, s.c + 0.24, fz - 0.015));
 
@@ -386,7 +413,9 @@ function vehicleDef(type) {
   if (defCache[type]) return defCache[type];
   const d = BOX_TYPES[type] ? boxVehicle(type) : profileCar(type);
   const r = d.r;
-  const tire = new THREE.CylinderGeometry(r, r, 0.26, 26).rotateZ(Math.PI / 2);
+  // гума със заоблен профил
+  const tp = [[r * 0.64, -0.125], [r * 0.9, -0.13], [r * 0.985, -0.1], [r, -0.06], [r, 0.06], [r * 0.985, 0.1], [r * 0.9, 0.13], [r * 0.64, 0.125]];
+  const tire = new THREE.LatheGeometry(tp.map((p) => new THREE.Vector2(p[0], p[1])), 30).rotateZ(Math.PI / 2);
   const disc = new THREE.CylinderGeometry(r * 0.64, r * 0.64, 0.27, 20).rotateZ(Math.PI / 2);
   const spokes = [];
   for (const sx of [-1, 1]) {
@@ -468,7 +497,7 @@ export function createVehicle(type, color, opts = {}) {
 }
 
 export function setBrake(v, on) {
-  v.tailMat.emissiveIntensity = on ? 5 : LIGHT.tail;
+  v.tailMat.emissiveIntensity = on ? 2.4 : LIGHT.tail;
 }
 
 export function setBlinkers(v, l, r) {
@@ -480,7 +509,7 @@ export function spinWheels(v, dist, steer = 0) {
   const a = dist / v.wheelR;
   for (const w of v.wheels) {
     w.spin.rotation.x -= a;
-    if (w.front) w.pivot.rotation.y = steer;
+    if (w.front && !w.model) w.pivot.rotation.y = steer;
   }
 }
 
@@ -491,4 +520,170 @@ export function disposeVehicle(v) {
   v.blinkL.dispose();
   v.blinkR.dispose();
   v.plateMat.dispose();
+}
+
+
+/* ---------- Истински 3D модели (.glb) ----------
+   Описани са в assets/cars/cars.json. Моделът се завърта, мащабира до зададената дължина и
+   се слага на земята. Гумите, стоповете и боята се намират по имената на частите и материалите. */
+const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/'));
+const modelCache = {};
+
+const RX = {
+  wheel: /wheel|tire|tyre|rim|felge|reifen|rueda|roue|колело|гума/i,
+  paint: /paint|body|carpaint|car_paint|exterior|lack|karosserie|chassis|shell/i,
+  tail: /tail|brake|rear.?light|stop|bremse|r[uü]ck|taillight|backlight/i,
+  head: /head.?light|front.?light|scheinwerfer|headlamp/i,
+  glass: /glass|window|windshield|windscreen|scheibe/i,
+};
+
+export function loadCarModel(entry) {
+  if (!modelCache[entry.file]) {
+    modelCache[entry.file] = gltfLoader.loadAsync(entry.file).then((g) => prepareModel(g.scene, entry));
+  }
+  return modelCache[entry.file];
+}
+
+function prepareModel(model, entry) {
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  model.updateMatrixWorld(true);
+  box.setFromObject(model);
+  box.getSize(size);
+  const holder = new THREE.Group();
+  holder.add(model);
+  // glTF гледа към +z, а в играта предницата е към -z
+  let rot = Math.PI + THREE.MathUtils.degToRad(entry.rotateY || 0);
+  if (size.x > size.z * 1.15) rot += Math.PI / 2;
+  holder.rotation.y = rot;
+  const wrap = new THREE.Group();
+  wrap.add(holder);
+  wrap.updateMatrixWorld(true);
+  box.setFromObject(holder);
+  box.getSize(size);
+  const s = (entry.length || 4.5) / size.z;
+  holder.scale.setScalar(s);
+  wrap.updateMatrixWorld(true);
+  box.setFromObject(holder);
+  const c = box.getCenter(new THREE.Vector3());
+  holder.position.set(-c.x, -box.min.y, -c.z);
+  wrap.updateMatrixWorld(true);
+  box.setFromObject(holder);
+  box.getSize(size);
+
+  let paintable = false;
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) {
+      if (entry.paint ? entry.paint.includes(m.name) : RX.paint.test(m.name) && !RX.glass.test(m.name)) {
+        m.userData.paint = true;
+        paintable = true;
+      }
+      if (RX.tail.test(m.name) || RX.tail.test(o.name)) m.userData.tail = true;
+      if (RX.head.test(m.name) || RX.head.test(o.name)) m.userData.head = true;
+    }
+  });
+  return { template: wrap, W: size.x, L: size.z, H: size.y, paintable };
+}
+
+export function createModelVehicle(prep, entry, color) {
+  const m = mats();
+  const root = prep.template.clone(true);
+  const v = {
+    type: 'model',
+    group: new THREE.Group(),
+    body: root,
+    wheels: [],
+    paint: new THREE.MeshPhysicalMaterial(),
+    paint2: new THREE.MeshStandardMaterial(),
+    tailMat: new THREE.MeshStandardMaterial(),
+    blinkL: new THREE.MeshStandardMaterial(),
+    blinkR: new THREE.MeshStandardMaterial(),
+    plateMat: new THREE.MeshStandardMaterial(),
+    halfW: prep.W / 2,
+    halfL: prep.L / 2,
+    wheelR: 0.33,
+    paintable: prep.paintable,
+  };
+  // всеки екземпляр получава свои копия на боята и стоповете
+  const cloned = new Map();
+  const tails = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const swap = (mat) => {
+      if (!mat.userData.paint && !mat.userData.tail) return mat;
+      if (!cloned.has(mat)) {
+        const cm = mat.clone();
+        if (mat.userData.paint && color) {
+          cm.color.set(color);
+          if ('clearcoat' in cm) cm.clearcoat = Math.max(cm.clearcoat, 0.8);
+        }
+        if (mat.userData.tail) tails.push(cm);
+        cloned.set(mat, cm);
+      }
+      return cloned.get(mat);
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+  });
+  const paints = [...cloned.values()].filter((x) => x.userData.paint);
+  // боята се сменя на всички части наведнъж
+  v.paint = {
+    color: { set: (hex) => paints.forEach((p) => p.color.set(hex)) },
+    dispose: () => paints.forEach((p) => p.dispose()),
+  };
+  v.tailMat = {
+    set emissiveIntensity(x) {
+      for (const t of tails) {
+        t.emissive?.setRGB(1, 0.05, 0.05);
+        t.emissiveIntensity = x;
+      }
+    },
+    dispose: () => tails.forEach((t) => t.dispose()),
+  };
+
+  // гумите: най-горните възли с име на гума/джанта, които са по-малки от 1.2 м
+  const wb = new THREE.Box3();
+  const found = [];
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (found.some((f) => isAncestor(f, o))) return;
+    if (!RX.wheel.test(o.name)) return;
+    wb.setFromObject(o);
+    const sz = wb.getSize(new THREE.Vector3());
+    if (sz.y < 0.2 || sz.y > 1.2 || sz.z > 1.3) return;
+    found.push(o);
+  });
+  for (const o of found) {
+    wb.setFromObject(o);
+    const ctr = wb.getCenter(new THREE.Vector3());
+    const pivot = new THREE.Group();
+    pivot.position.copy(ctr);
+    root.add(pivot);
+    root.updateMatrixWorld(true);
+    pivot.updateMatrixWorld(true);
+    pivot.attach(o);
+    v.wheels.push({ pivot, spin: pivot, front: ctr.z < 0, model: true });
+    v.wheelR = Math.max(0.2, wb.getSize(new THREE.Vector3()).y / 2);
+  }
+
+  v.group.add(root);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(prep.W + 0.8, prep.L + 1).rotateX(-Math.PI / 2), m.shadow);
+  sh.position.y = 0.015;
+  sh.renderOrder = 1;
+  v.group.add(sh);
+  v.def = {
+    L: prep.L, W: prep.W, r: v.wheelR, roofY: prep.H,
+    spec: { hn: prep.H * 0.42, hb: prep.H * 0.62, xw: prep.L * 0.12 },
+    exhaust: [[-prep.W * 0.22, 0.3, prep.L / 2], [prep.W * 0.22, 0.3, prep.L / 2]],
+  };
+  return v;
+}
+
+function isAncestor(a, o) {
+  for (let p = o.parent; p; p = p.parent) if (p === a) return true;
+  return false;
 }

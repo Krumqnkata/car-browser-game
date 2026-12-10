@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
-import { PROPS, Scenery } from './props.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { PROPS, TREES, Scenery } from './props.js';
 
 export const LANES = [-5.25, -1.75, 1.75, 5.25];
 export const EDGE = 7; // край на лентите
@@ -18,8 +18,8 @@ const side = () => (Math.random() < 0.5 ? -1 : 1);
 /* ---------- Описание на картите ---------- */
 const THEMES = {
   tracia: {
-    sky: { elevation: 16, azimuth: 205, turbidity: 5, rayleigh: 1.4, mie: 0.004, mieG: 0.82 },
-    exposure: 0.62, fog: [0xc4cfd8, 0.0034], hemi: [0xcfe0ff, 0x58623a, 0.9], sun: [0xfff0d8, 3.2],
+    hdri: { id: 'autumn_field_puresky', sun: [-0.8, 0.45], sunI: 3.4, bg: 1 },
+    exposure: 0.95, fog: [0xc4cfd8, 0.0032], hemi: [0xcfe0ff, 0x58623a, 0.25], sun: true,
     ground: ['grass', 'grass'], road: { base: [52, 53, 56], wet: false }, barrier: 'guardrail',
     backdrop: { kind: 'hills', color: '#6d7f86', snow: false, height: [25, 70] },
     props: [
@@ -32,9 +32,9 @@ const THEMES = {
     signs: ['Пловдив', 'Стара Загора', 'Бургас', 'София', 'Пазарджик', 'Ямбол'],
   },
   coast: {
-    sky: { elevation: 42, azimuth: 150, turbidity: 3, rayleigh: 1.1, mie: 0.003, mieG: 0.8 },
-    exposure: 0.5, fog: [0xc9dbea, 0.0026], hemi: [0xd6e8ff, 0x7a6f55, 0.9], sun: [0xffffff, 3.4],
-    ground: ['sand', 'grass'], road: { base: [55, 56, 60], wet: false }, barrier: 'guardrail', water: true,
+    hdri: { id: 'aristea_wreck_puresky', sun: [0.85, 0.35], sunI: 3.4, bg: 1 },
+    exposure: 0.9, fog: [0xc9dbea, 0.0024], hemi: [0xd6e8ff, 0x7a6f55, 0.25], sun: true,
+    ground: ['sand', 'rocky'], road: { base: [55, 56, 60], wet: false }, barrier: 'guardrail', water: true,
     backdrop: { kind: 'hills', color: '#617a72', snow: false, height: [40, 120], half: 1 },
     props: [
       ['palm', 34, 10.5, 15, 'L'],
@@ -47,8 +47,8 @@ const THEMES = {
     signs: ['Варна', 'Бургас', 'Созопол', 'Обзор', 'Несебър', 'Балчик'],
   },
   rila: {
-    sky: { elevation: 24, azimuth: 170, turbidity: 12, rayleigh: 3, mie: 0.01, mieG: 0.7 },
-    exposure: 0.58, fog: [0xc7cdd4, 0.0085], hemi: [0xdfe6ee, 0x9aa3ad, 1.2], sun: [0xf3f0ea, 1.6],
+    hdri: { id: 'cannon', sun: [0.4, -0.7], sunI: 1.0, bg: 1 },
+    exposure: 1.0, fog: [0xc7cdd4, 0.0075], hemi: [0xdfe6ee, 0x9aa3ad, 0.5], sun: true,
     ground: ['snow', 'snow'], road: { base: [60, 62, 66], wet: true, snowEdge: true }, barrier: 'guardrail', weather: 'snow',
     backdrop: { kind: 'mountains', color: '#59646f', snow: true, height: [90, 260] },
     props: [
@@ -60,8 +60,8 @@ const THEMES = {
     lights: true,
   },
   desert: {
-    sky: { elevation: 4, azimuth: 185, turbidity: 8, rayleigh: 2.6, mie: 0.006, mieG: 0.86 },
-    exposure: 0.5, fog: [0xd9a27a, 0.0028], hemi: [0xffd2a8, 0x8a5a3a, 0.8], sun: [0xffb070, 3.2],
+    hdri: { id: 'belfast_sunset_puresky', sun: [0.3, -1], sunI: 3.2, bg: 1 },
+    exposure: 0.95, fog: [0xd9a27a, 0.0017], fogMax: 0.75, sandTint: 0xe9a26c, hemi: [0xffd2a8, 0x8a5a3a, 0.2], sun: true,
     ground: ['sand', 'sand'], road: { base: [58, 54, 52], wet: false }, barrier: null,
     backdrop: { kind: 'mesas', color: '#8a4a30', snow: false, height: [40, 140] },
     props: [
@@ -73,7 +73,8 @@ const THEMES = {
     signs: ['Оазис', 'Каньона', 'Солено езеро', 'Ранчо', 'Мината'],
   },
   city: {
-    night: true, exposure: 1.0, fog: [0x17161c, 0.011], hemi: [0x40485c, 0x1a1612, 0.65], sun: null,
+    night: true, hdri: { id: 'blue_lagoon_night', sun: null, bg: 0.35 },
+    exposure: 1.0, fog: [0x17161c, 0.011], hemi: [0x40485c, 0x1a1612, 0.35], sun: null,
     ground: ['concrete', 'concrete'], road: { base: [40, 41, 45], wet: true }, barrier: 'concrete', weather: 'rain',
     backdrop: { kind: 'skyline' },
     props: [],
@@ -93,6 +94,62 @@ function canvasTex(w, h, draw, repeat = true) {
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
+}
+
+/* ---------- Снимкови ресурси от Poly Haven (CC0) ---------- */
+const texLoader = new THREE.TextureLoader();
+const hdrLoader = new RGBELoader().setDataType(THREE.FloatType);
+
+function loadHDR(id) {
+  return hdrLoader.loadAsync(`assets/hdri/${id}_2k.hdr`);
+}
+
+// Намира слънцето (най-яркия пиксел) и средния цвят на хоризонта
+function analyzeHDR(tex) {
+  const { data, width: W, height: H } = tex.image;
+  let best = -1, bi = 0;
+  for (let y = 0; y < H / 2; y++) {
+    for (let x = 0; x < W; x += 2) {
+      const i = (y * W + x) * 4;
+      const l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      if (l > best) {
+        best = l;
+        bi = y * W + x;
+      }
+    }
+  }
+  const hz = [0, 0, 0];
+  let n = 0;
+  for (let y = Math.floor(H * 0.45); y < Math.floor(H * 0.49); y++) {
+    for (let x = 0; x < W; x += 3) {
+      const i = (y * W + x) * 4;
+      hz[0] += data[i];
+      hz[1] += data[i + 1];
+      hz[2] += data[i + 2];
+      n++;
+    }
+  }
+  const sx = bi % W, sy = Math.floor(bi / W);
+  const u = (sx + 0.5) / W, v = 1 - (sy + 0.5) / H;
+  const el = (v - 0.5) * Math.PI, az = (u - 0.5) * Math.PI * 2;
+  const sun = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+  const i = bi * 4;
+  const m = Math.max(data[i], data[i + 1], data[i + 2]) || 1;
+  return { sun, sunColor: [data[i] / m, data[i + 1] / m, data[i + 2] / m], horizon: hz.map((x) => x / n) };
+}
+
+function pbr(id, aniso, rx, ry) {
+  const load = (map, srgb) => {
+    const t = texLoader.load(`assets/tex/${id}/${id}_${map}_1k.jpg`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    t.anisotropy = aniso;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    return t;
+  };
+  const p = { map: load('diff', true), normalMap: load('nor_gl', false), roughnessMap: load('rough', false) };
+  p.list = [p.map, p.normalMap, p.roughnessMap];
+  return p;
 }
 
 function speckle(g, w, h, n, colorFn, size = 2) {
@@ -150,63 +207,69 @@ function groundTexture(kind) {
   });
 }
 
+// Прозрачен слой: маркировка, следи от гуми и банкет. Асфалтът под него е снимка.
 function roadTexture(theme, twoWay) {
   const W = 17;
   const px = 1024 / W;
   const t = canvasTex(1024, 2048, (g, w, h) => {
-    const [r, gg, b] = theme.road.base;
-    g.fillStyle = `rgb(${r},${gg},${b})`;
-    g.fillRect(0, 0, w, h);
-    speckle(g, w, h, 60000, () => {
-      const v = (Math.random() - 0.5) * 30;
-      return `rgba(${r + v},${gg + v},${b + v},0.6)`;
-    }, 2);
-    // кръпки и пукнатини
-    for (let i = 0; i < 6; i++) {
-      g.fillStyle = `rgba(0,0,0,${0.06 + Math.random() * 0.08})`;
-      g.fillRect((1 + Math.random() * 14) * px, Math.random() * h, (1 + Math.random() * 3) * px, (2 + Math.random() * 6) * px);
-    }
-    g.strokeStyle = 'rgba(10,10,10,0.35)';
-    g.lineWidth = 1.5;
-    for (let i = 0; i < 12; i++) {
-      let x = Math.random() * w, y = Math.random() * h;
-      g.beginPath();
-      g.moveTo(x, y);
-      for (let k = 0; k < 8; k++) {
-        x += (Math.random() - 0.5) * 30;
-        y += Math.random() * 25;
-        g.lineTo(x, y);
-      }
-      g.stroke();
-    }
+    g.clearRect(0, 0, w, h);
     // следи от гуми
     for (const lane of LANES) {
       for (const off of [-0.8, 0.8]) {
         const x = (lane + off + W / 2) * px;
-        const gr = g.createLinearGradient(x - 22, 0, x + 22, 0);
+        const gr = g.createLinearGradient(x - 24, 0, x + 24, 0);
         gr.addColorStop(0, 'rgba(0,0,0,0)');
-        gr.addColorStop(0.5, 'rgba(0,0,0,0.16)');
+        gr.addColorStop(0.5, theme.road.wet ? 'rgba(0,0,0,0.25)' : 'rgba(0,0,0,0.18)');
         gr.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = gr;
-        g.fillRect(x - 22, 0, 44, h);
+        g.fillRect(x - 24, 0, 48, h);
+      }
+    }
+    // петна от масло в средата на лентите
+    for (const lane of LANES) {
+      for (let i = 0; i < 5; i++) {
+        const gr = g.createRadialGradient(0, 0, 0, 0, 0, 30);
+        gr.addColorStop(0, 'rgba(0,0,0,0.12)');
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.save();
+        g.translate((lane + W / 2) * px + (Math.random() - 0.5) * 30, Math.random() * h);
+        g.scale(1, 2.5);
+        g.fillStyle = gr;
+        g.fillRect(-30, -30, 60, 60);
+        g.restore();
       }
     }
     // банкет
     for (const s of [-1, 1]) {
-      const x0 = (s < 0 ? 0 : (W / 2 + SHOULDER) * px);
-      const x1 = (W / 2 - SHOULDER) * px;
-      g.fillStyle = theme.road.snowEdge ? 'rgba(235,240,245,0.85)' : 'rgba(90,82,70,0.8)';
+      const x0 = (W / 2 + EDGE + 0.15) * px;
+      const x1 = (W / 2 - EDGE - 0.15) * px;
+      const gr = s < 0 ? g.createLinearGradient(0, 0, x1, 0) : g.createLinearGradient(w, 0, x0, 0);
+      if (theme.road.snowEdge) {
+        gr.addColorStop(0, 'rgba(238,242,246,0.95)');
+        gr.addColorStop(0.55, 'rgba(238,242,246,0.6)');
+        gr.addColorStop(1, 'rgba(238,242,246,0)');
+      } else {
+        gr.addColorStop(0, 'rgba(110,98,80,0.75)');
+        gr.addColorStop(0.25, 'rgba(70,65,58,0.25)');
+        gr.addColorStop(1, 'rgba(60,58,55,0.1)');
+      }
+      g.fillStyle = gr;
       if (s < 0) g.fillRect(0, 0, x1, h);
       else g.fillRect(x0, 0, w - x0, h);
     }
     const line = (x, wd, dashed) => {
       for (let y = 0; y < h; y += dashed ? (18 / TILE) * h : h) {
         const len = dashed ? (6 / TILE) * h : h;
-        g.fillStyle = 'rgba(232,230,222,0.92)';
+        g.fillStyle = 'rgba(236,234,226,0.9)';
         g.fillRect((x + W / 2) * px - (wd * px) / 2, y, wd * px, len);
-        // износване
-        g.fillStyle = `rgba(${r},${gg},${b},0.5)`;
-        for (let k = 0; k < len / 6; k++) g.fillRect((x + W / 2) * px - (wd * px) / 2 + Math.random() * wd * px, y + Math.random() * len, 3, 3);
+        // износване: изтрити точици
+        g.save();
+        g.globalCompositeOperation = 'destination-out';
+        for (let k = 0; k < len / 3; k++) {
+          g.fillStyle = `rgba(0,0,0,${0.3 + Math.random() * 0.6})`;
+          g.fillRect((x + W / 2) * px - (wd * px) / 2 + Math.random() * wd * px, y + Math.random() * len, 2 + Math.random() * 3, 2 + Math.random() * 3);
+        }
+        g.restore();
       }
     };
     for (const e of [-EDGE - 0.05, EDGE + 0.05]) line(e, 0.15, false);
@@ -221,7 +284,6 @@ function roadTexture(theme, twoWay) {
   t.repeat.set(1, ROAD_LEN / TILE);
   return t;
 }
-
 function signTexture(route, dests) {
   return canvasTex(512, 256, (g, w, h) => {
     g.fillStyle = '#0d6a3b';
@@ -256,7 +318,7 @@ export class World {
     this.root = new THREE.Group();
     scene.add(this.root);
     this.aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    this.disposables = [];
+    this.scrollers = [];
     this.time = 0;
 
     this.buildSky();
@@ -275,61 +337,50 @@ export class World {
     return !!this.theme.night;
   }
 
-  /* Небе и осветление */
+  /* Небе и осветление от HDRI снимка */
   buildSky() {
     const T = this.theme;
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.fog = new THREE.FogExp2(T.fog[0], T.fog[1]);
     this.renderer.toneMappingExposure = T.exposure;
-    if (!T.night) {
-      const sky = new Sky();
-      sky.scale.setScalar(1000);
-      const u = sky.material.uniforms;
-      u.turbidity.value = T.sky.turbidity;
-      u.rayleigh.value = T.sky.rayleigh;
-      u.mieCoefficient.value = T.sky.mie;
-      u.mieDirectionalG.value = T.sky.mieG;
-      this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - T.sky.elevation), THREE.MathUtils.degToRad(T.sky.azimuth));
-      u.sunPosition.value.copy(this.sunDir);
-      this.sky = sky;
-      this.root.add(sky);
-      const envScene = new THREE.Scene();
-      const sky2 = new Sky();
-      sky2.scale.setScalar(100);
-      Object.keys(u).forEach((k) => sky2.material.uniforms[k].value = u[k].value);
-      envScene.add(sky2);
-      const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: T.fog[0] }));
-      ground.position.y = -2;
-      envScene.add(ground);
-      this.env = pmrem.fromScene(envScene, 0).texture;
-    } else {
-      const mat = new THREE.ShaderMaterial({
-        side: THREE.BackSide, depthWrite: false, fog: false,
-        uniforms: { top: { value: new THREE.Color(0x05070d) }, horizon: { value: new THREE.Color(0x3a2e2a) } },
-        vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying vec3 vDir; void main(){ float h = clamp(vDir.y, 0.0, 1.0); gl_FragColor = vec4(mix(horizon, top, pow(smoothstep(0.0, 0.5, h), 0.7)), 1.0); }',
-      });
-      this.sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 24, 12), mat);
-      this.root.add(this.sky);
-      const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color(0x0b0c10);
-      const b = new THREE.BoxGeometry(1, 1, 1);
-      const add = (c, x, y, z, sx, sy, sz) => {
-        const m = new THREE.Mesh(b, new THREE.MeshBasicMaterial({ color: c }));
-        m.position.set(x, y, z);
-        m.scale.set(sx, sy, sz);
-        envScene.add(m);
-      };
-      add(new THREE.Color(2.2, 1.3, 0.6), -6, 6, 0, 0.6, 0.4, 20);
-      add(new THREE.Color(2.2, 1.3, 0.6), 6, 6, 0, 0.6, 0.4, 20);
-      add(new THREE.Color(0.25, 0.22, 0.24), 0, -3, 0, 30, 0.2, 30);
-      add(new THREE.Color(0.5, 0.45, 0.5), 0, 4, -14, 30, 6, 0.5);
-      this.env = pmrem.fromScene(envScene, 0.02).texture;
-    }
-    this.scene.environment = this.env;
-    this.scene.environmentIntensity = T.night ? 0.6 : 0.9;
     this.scene.background = new THREE.Color(T.fog[0]);
-    pmrem.dispose();
+    this.ready = loadHDR(T.hdri.id).then((tex) => {
+      if (this.disposed) return;
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      this.hdr = tex;
+      const info = analyzeHDR(tex);
+      // Завъртаме небето така, че слънцето да е там, където искаме спрямо пътя.
+      let rot = 0;
+      if (T.hdri.sun) {
+        const want = Math.atan2(T.hdri.sun[1], T.hdri.sun[0]);
+        const have = Math.atan2(info.sun.z, info.sun.x);
+        rot = have - want;
+      }
+      const e = new THREE.Euler(0, rot, 0);
+      this.scene.background = tex;
+      this.scene.backgroundIntensity = T.hdri.bg;
+      this.scene.backgroundRotation.copy(e);
+      this.scene.environmentRotation.copy(e);
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.env = pmrem.fromEquirectangular(tex).texture;
+      pmrem.dispose();
+      this.scene.environment = this.env;
+      this.scene.environmentIntensity = T.night ? 0.9 : 1;
+      // Мъглата е с цвета на хоризонта, за да се слива с небето.
+      if (!T.night) {
+        const f = this.scene.fog.color.setRGB(info.horizon[0], info.horizon[1], info.horizon[2]).multiplyScalar(T.hdri.bg);
+        // много ярък хоризонт (залез) избелва всичко; ограничаваме яркостта на мъглата
+        const lum = 0.2126 * f.r + 0.7152 * f.g + 0.0722 * f.b;
+        if (lum > (T.fogMax || 1.1)) f.multiplyScalar((T.fogMax || 1.1) / lum);
+      }
+      if (this.backdropFog) this.tintBackdrop(this.scene.fog.color);
+      if (this.sun) {
+        this.sunDir = info.sun.clone().applyEuler(e);
+        if (this.sunDir.y < 0.12) this.sunDir.y = 0.12;
+        this.sunDir.normalize();
+        this.sun.color.setRGB(info.sunColor[0], info.sunColor[1], info.sunColor[2]);
+        this.sun.intensity = T.hdri.sunI;
+      }
+    });
   }
 
   buildLights() {
@@ -337,75 +388,100 @@ export class World {
     this.hemi = new THREE.HemisphereLight(T.hemi[0], T.hemi[1], T.hemi[2]);
     this.root.add(this.hemi);
     if (T.sun) {
-      const sun = new THREE.DirectionalLight(T.sun[0], T.sun[1]);
-      const sz = this.quality === 'high' ? 2048 : 1024;
+      const sun = new THREE.DirectionalLight(0xffffff, 0);
+      const sz = this.quality === 'high' ? 4096 : 2048;
       sun.castShadow = this.quality !== 'low';
       sun.shadow.mapSize.set(sz, sz);
       const c = sun.shadow.camera;
-      c.left = -32;
-      c.right = 32;
-      c.top = 32;
-      c.bottom = -32;
+      c.left = -36;
+      c.right = 36;
+      c.top = 36;
+      c.bottom = -36;
       c.near = 1;
-      c.far = 220;
-      sun.shadow.bias = -0.0004;
-      sun.shadow.normalBias = 0.04;
+      c.far = 260;
+      sun.shadow.bias = -0.0003;
+      sun.shadow.normalBias = 0.035;
+      sun.shadow.radius = 3;
       this.sun = sun;
+      this.sunDir = new THREE.Vector3(-0.5, 0.6, 0.3).normalize();
       this.root.add(sun, sun.target);
     }
   }
 
   buildRoad() {
-    this.roadTex = roadTexture(this.theme, this.twoWay);
-    this.roadTex.anisotropy = this.aniso;
-    const wet = this.theme.road.wet;
-    this.roadMat = new THREE.MeshStandardMaterial({ map: this.roadTex, roughness: wet ? 0.32 : 0.82, metalness: wet ? 0.35 : 0.05, envMapIntensity: wet ? 1.2 : 0.4 });
+    // Асфалтът е снимка (PBR), а маркировката е отделен прозрачен слой отгоре.
+    const T = this.theme;
+    const wet = T.road.wet;
+    const a = pbr('asphalt_02', this.aniso, 17 / 5.5, ROAD_LEN / 5.5);
+    this.scrollers.push({ tex: a.list, tile: 5.5 });
+    this.roadMat = new THREE.MeshStandardMaterial({
+      map: a.map, normalMap: a.normalMap, roughnessMap: a.roughnessMap,
+      color: new THREE.Color(T.road.tint || 0x8c8c8c), roughness: wet ? 0.45 : 1, metalness: wet ? 0.15 : 0,
+      normalScale: new THREE.Vector2(0.6, 0.6), envMapIntensity: wet ? 1.4 : 0.7,
+    });
     const road = new THREE.Mesh(new THREE.PlaneGeometry(17, ROAD_LEN).rotateX(-Math.PI / 2), this.roadMat);
     road.position.set(0, 0, ROAD_Z);
     road.receiveShadow = true;
     this.root.add(road);
+
+    this.lineTex = roadTexture(T, this.twoWay);
+    this.lineTex.anisotropy = this.aniso;
+    this.lineMat = new THREE.MeshStandardMaterial({ map: this.lineTex, transparent: true, roughness: wet ? 0.35 : 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const lines = new THREE.Mesh(new THREE.PlaneGeometry(17, ROAD_LEN).rotateX(-Math.PI / 2), this.lineMat);
+    lines.position.set(0, 0.004, ROAD_Z);
+    lines.receiveShadow = true;
+    lines.renderOrder = 1;
+    this.root.add(lines);
   }
 
   setTwoWay(on) {
     if (this.twoWay === on) return;
     this.twoWay = on;
-    const off = this.roadTex.offset.y;
-    this.roadTex.dispose();
-    this.roadTex = roadTexture(this.theme, on);
-    this.roadTex.anisotropy = this.aniso;
-    this.roadTex.offset.y = off;
-    this.roadMat.map = this.roadTex;
-    this.roadMat.needsUpdate = true;
+    const off = this.lineTex.offset.y;
+    this.lineTex.dispose();
+    this.lineTex = roadTexture(this.theme, on);
+    this.lineTex.anisotropy = this.aniso;
+    this.lineTex.offset.y = off;
+    this.lineMat.map = this.lineTex;
+    this.lineMat.needsUpdate = true;
   }
 
   buildGround() {
-    this.groundTex = [];
     const T = this.theme;
     [-1, 1].forEach((s, i) => {
       const kind = T.ground[i];
-      const tex = groundTexture(kind);
-      const tile = kind === 'concrete' ? 6 : 8;
       const w = T.water && s < 0 ? 40 : 900;
-      tex.repeat.set(w / tile, ROAD_LEN / tile);
-      tex.anisotropy = this.aniso;
-      tex.userData.tile = tile;
-      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: kind === 'snow' ? 0.7 : 0.95, color: kind === 'snow' ? 0xffffff : 0xdddddd });
+      let mat, tile;
+      if (kind === 'sand' || kind === 'rocky' || kind === 'concrete') {
+        tile = kind === 'concrete' ? 4 : kind === 'rocky' ? 14 : 6;
+        const id = kind === 'sand' ? 'aerial_beach_01' : kind === 'rocky' ? 'aerial_rocks_02' : 'concrete_pavement';
+        const p = pbr(id, this.aniso, w / tile, ROAD_LEN / tile);
+        this.scrollers.push({ tex: p.list, tile });
+        const tint = kind === 'sand' ? (T.sandTint || 0xffe2c4) : 0xffffff;
+        mat = new THREE.MeshStandardMaterial({ map: p.map, normalMap: p.normalMap, roughnessMap: p.roughnessMap, color: tint, roughness: T.road.wet && kind === 'concrete' ? 0.55 : 1 });
+      } else {
+        tile = 8;
+        const tex = groundTexture(kind);
+        tex.repeat.set(w / tile, ROAD_LEN / tile);
+        tex.anisotropy = this.aniso;
+        this.scrollers.push({ tex: [tex], tile });
+        mat = new THREE.MeshStandardMaterial({ map: tex, roughness: kind === 'snow' ? 0.7 : 0.95, color: kind === 'snow' ? 0xffffff : 0xdddddd });
+      }
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, ROAD_LEN).rotateX(-Math.PI / 2), mat);
       m.position.set(s * (8.5 + w / 2), -0.02, ROAD_Z);
       m.receiveShadow = true;
       this.root.add(m);
-      this.groundTex.push(tex);
     });
     if (T.water) {
       const n = canvasTex(256, 256, (g, w, h) => {
         const img = g.createImageData(w, h);
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
-            const a = Math.sin((x / w) * Math.PI * 8 + Math.sin((y / h) * Math.PI * 4) * 1.5);
-            const b = Math.sin((y / h) * Math.PI * 10 + Math.sin((x / w) * Math.PI * 6) * 1.2);
+            const a = Math.sin((x / w) * Math.PI * 8 + Math.sin((y / h) * Math.PI * 4) * 1.5) + 0.5 * Math.sin((x / w) * Math.PI * 22 + (y / h) * Math.PI * 6);
+            const b = Math.sin((y / h) * Math.PI * 10 + Math.sin((x / w) * Math.PI * 6) * 1.2) + 0.5 * Math.sin((y / h) * Math.PI * 26 - (x / w) * Math.PI * 4);
             const i = (y * w + x) * 4;
-            img.data[i] = 128 + a * 50;
-            img.data[i + 1] = 128 + b * 50;
+            img.data[i] = 128 + a * 35;
+            img.data[i + 1] = 128 + b * 35;
             img.data[i + 2] = 255;
             img.data[i + 3] = 255;
           }
@@ -413,18 +489,19 @@ export class World {
         g.putImageData(img, 0, 0);
       });
       n.colorSpace = THREE.NoColorSpace;
-      n.repeat.set(60, 60);
+      n.repeat.set(80, 80);
       this.waterTex = n;
       const water = new THREE.Mesh(
         new THREE.PlaneGeometry(1400, 1600).rotateX(-Math.PI / 2),
-        new THREE.MeshStandardMaterial({ color: 0x1f4f6e, roughness: 0.12, metalness: 0.4, normalMap: n, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.3 })
+        new THREE.MeshPhysicalMaterial({ color: 0x0e3a52, roughness: 0.06, metalness: 0, normalMap: n, normalScale: new THREE.Vector2(0.25, 0.25), envMapIntensity: 1.2, clearcoat: 1, clearcoatRoughness: 0.08 })
       );
       water.position.set(-48.5 - 700, -0.6, -200);
-      water.receiveShadow = true;
       this.root.add(water);
-      // плаж до водата
-      const beach = new THREE.Mesh(new THREE.PlaneGeometry(30, 1600).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xcdb48c, roughness: 1 }));
+      const bp = pbr('aerial_beach_01', this.aniso, 30 / 6, 1600 / 6);
+      this.scrollers.push({ tex: bp.list, tile: 6 });
+      const beach = new THREE.Mesh(new THREE.PlaneGeometry(30, 1600).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: bp.map, normalMap: bp.normalMap, roughnessMap: bp.roughnessMap, color: 0xfff0dc }));
       beach.position.set(-48.5 - 10, -0.35, -200);
+      beach.receiveShadow = true;
       this.root.add(beach);
     }
   }
@@ -472,8 +549,8 @@ export class World {
     const mul = this.quality === 'low' ? 0.5 : this.quality === 'medium' ? 0.75 : 1;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
     const geos = {
-      tree: () => PROPS.tree(), poplar: () => PROPS.poplar(), cypress: () => PROPS.cypress(), bush: () => PROPS.bush(),
-      pineSnow: () => PROPS.pine(true), palm: () => PROPS.palm(), cactus: () => PROPS.cactus(),
+      tree: () => TREES.tree(), poplar: () => TREES.poplar(), cypress: () => TREES.cypress(), bush: () => TREES.bush(),
+      pineSnow: () => TREES.pine(true), palm: () => PROPS.palm(), cactus: () => PROPS.cactus(),
       rock: () => PROPS.rock(), rockSand: () => PROPS.rock('#a77a55'), redrock: () => PROPS.redrock(),
       snowbank: () => PROPS.snowbank(), house: () => PROPS.house(), pole: () => PROPS.pole(),
     };
@@ -633,7 +710,7 @@ export class World {
       return;
     }
     const seg = 360, R = 760;
-    const pos = [], col = [], idx = [];
+    const pos = [], cBase = [], cK = [], idx = [];
     const base = new THREE.Color(B.color);
     const fog = new THREE.Color(this.theme.fog[0]);
     const snow = new THREE.Color('#f1f4f8');
@@ -654,11 +731,10 @@ export class World {
       const hs = B.snow ? Math.max(0, h - Math.max(20, (h - B.height[0] * 0.8) * 0.45)) : h * 0.6;
       pos.push(x, -20, z, x * 0.99, hs, z * 0.99, x * 0.98, h, z * 0.98);
       const fogK = B.kind === 'mountains' ? 0.4 : 0.55;
-      const c0 = base.clone().lerp(fog, fogK + 0.1);
-      const c1 = base.clone().lerp(fog, fogK);
       const snowK = B.snow ? THREE.MathUtils.smoothstep(h, B.height[0], B.height[0] + (B.height[1] - B.height[0]) * 0.6) : 0;
-      const c2 = base.clone().multiplyScalar(1.05).lerp(snow, snowK).lerp(fog, fogK);
-      col.push(c0.r, c0.g, c0.b, c1.r, c1.g, c1.b, c2.r, c2.g, c2.b);
+      const c2 = base.clone().multiplyScalar(1.05).lerp(snow, snowK);
+      cBase.push(base.r * 0.85, base.g * 0.85, base.b * 0.85, base.r, base.g, base.b, c2.r, c2.g, c2.b);
+      cK.push(fogK + 0.1, fogK, fogK);
       if (i < seg) {
         const k = i * 3;
         idx.push(k, k + 3, k + 1, k + 1, k + 3, k + 4, k + 1, k + 4, k + 2, k + 2, k + 4, k + 5);
@@ -666,11 +742,24 @@ export class World {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(cBase.length), 3));
     geo.setIndex(idx);
+    this.backdropData = { cBase, cK, attr: geo.attributes.color };
+    this.backdropFog = true;
+    this.tintBackdrop(fog);
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
     this.backdrop = m;
     this.root.add(m);
+  }
+
+  // Далечните планини поемат цвета на мъглата, за да изглеждат в атмосферата.
+  tintBackdrop(fog) {
+    const { cBase, cK, attr } = this.backdropData;
+    for (let i = 0; i < cK.length; i++) {
+      const k = cK[i];
+      attr.setXYZ(i, cBase[i * 3] + (fog.r - cBase[i * 3]) * k, cBase[i * 3 + 1] + (fog.g - cBase[i * 3 + 1]) * k, cBase[i * 3 + 2] + (fog.b - cBase[i * 3 + 2]) * k);
+    }
+    attr.needsUpdate = true;
   }
 
   buildWeather(kind) {
@@ -780,8 +869,8 @@ export class World {
   update(dt, speed, camera, playerX) {
     this.time += dt;
     const d = speed * dt;
-    this.roadTex.offset.y = (this.roadTex.offset.y + d / TILE) % 1000;
-    for (const t of this.groundTex) t.offset.y = (t.offset.y + d / t.userData.tile) % 1000;
+    this.lineTex.offset.y = (this.lineTex.offset.y + d / TILE) % 1000;
+    for (const s of this.scrollers) for (const t of s.tex) t.offset.y = (t.offset.y + d / s.tile) % 1000;
     if (this.waterTex) {
       this.waterTex.offset.x += dt * 0.01;
       this.waterTex.offset.y = (this.waterTex.offset.y + d / 23.3 + dt * 0.02) % 1000;
@@ -789,7 +878,6 @@ export class World {
     this.scenery.update(d);
     for (const g of [...this.checkpoints]) if (this.checkpointZ(g) > 60) this.removeCheckpoint(g);
     if (camera) {
-      this.sky.position.copy(camera.position);
       if (this.backdrop) this.backdrop.position.x = camera.position.x;
       this.updateWeather(dt, speed, camera.position);
     }
@@ -805,11 +893,14 @@ export class World {
       if (o.geometry) o.geometry.dispose();
       const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of ms) {
-        for (const k of ['map', 'emissiveMap', 'normalMap']) m[k]?.dispose?.();
+        for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap']) m[k]?.dispose?.();
         m.dispose();
       }
     });
+    this.disposed = true;
     this.env?.dispose();
+    this.hdr?.dispose();
     this.scene.environment = null;
+    this.scene.background = null;
   }
 }

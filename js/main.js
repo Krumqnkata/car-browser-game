@@ -3,8 +3,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { World, SHOULDER } from './world.js';
-import { createVehicle, disposeVehicle, spinWheels, setBrake, setNight } from './vehicles.js';
+import { createVehicle, createModelVehicle, loadCarModel, disposeVehicle, spinWheels, setBrake, setNight } from './vehicles.js';
 import { Traffic } from './traffic.js';
 import { Sparks, SpeedLines } from './effects.js';
 import { GameAudio } from './audio.js';
@@ -25,24 +26,46 @@ try {
   document.getElementById('loadingText').textContent = 'Браузърът не поддържа WebGL. Пробвай с Chrome, Edge или Firefox.';
   throw err;
 }
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.AgXToneMapping;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1500);
 camera.position.set(6, 2.5, 6);
 
-const composer = new EffectComposer(renderer);
+// Пост-обработка: MSAA, блясък около силните светлини, тониране и лека корекция като на камера
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.4, 0.9);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.15, 0.4, 4);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, vignette: { value: 0.32 }, sat: { value: 1.12 }, contrast: { value: 1.07 }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float vignette; uniform float sat; uniform float contrast; uniform float time;
+    varying vec2 vUv;
+    float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec4 col = texture2D(tDiffuse, vUv);
+      vec3 c = col.rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, sat);
+      c = (c - 0.5) * contrast + 0.5;
+      vec2 d = vUv - 0.5;
+      c *= 1.0 - dot(d, d) * vignette * 1.6;
+      c += (rnd(vUv * 1000.0 + time) - 0.5) * 0.012;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), col.a);
+    }`,
+});
+composer.addPass(grade);
 
 function applyQuality() {
   const q = S.quality;
   renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1));
   renderer.shadowMap.enabled = q !== 'low';
   renderer.setSize(innerWidth, innerHeight);
+  composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(innerWidth, innerHeight);
 }
 applyQuality();
@@ -83,23 +106,51 @@ const save = () => saveProfile(profile);
 const paintOf = (c) => PAINTS[profile.paints[c.id] ?? c.paint].hex;
 
 /* ---------- Свят и кола ---------- */
-function buildWorld() {
+async function buildWorld() {
+  const prev = state;
+  state = 'loading';
+  ui?.loading('Зареждане на маршрута');
   world?.dispose();
   world = new World(scene, renderer, profile.map, { quality: S.quality, twoWay: profile.mode === 'twoway' });
   setNight(world.night);
-  bloom.strength = world.night ? 0.55 : 0.12;
-  bloom.threshold = world.night ? 0.85 : 0.98;
+  bloom.strength = world.night ? 0.5 : 0.18;
+  bloom.threshold = world.night ? 1.2 : 6;
   traffic.reset();
   traffic.configure({ twoWay: profile.mode === 'twoway', density: profile.mode === 'free' ? 0.45 : 1, city: profile.map === 'city' });
   updateHeadlight();
+  try {
+    await world.ready;
+  } catch (err) {
+    console.error('Небето не се зареди', err);
+  }
+  state = prev === 'loading' ? 'menu' : prev;
 }
 
-function buildPlayer(c, color) {
+let playerToken = 0;
+async function buildPlayer(c, color) {
+  const token = ++playerToken;
+  let v;
+  if (c.model) {
+    // истински 3D модел от assets/cars
+    let prep;
+    try {
+      prep = await loadCarModel(c.model);
+    } catch (err) {
+      console.error('Моделът не се зареди:', c.model.file, err);
+      prep = null;
+    }
+    if (token !== playerToken) return;
+    if (prep) {
+      c.paintable = prep.paintable;
+      v = createModelVehicle(prep, c.model, prep.paintable ? color : null);
+    } else v = createVehicle('sport', color);
+    ui.refreshGarage();
+  } else v = createVehicle(c.type, color);
   if (player) {
     scene.remove(player.group);
     disposeVehicle(player);
   }
-  player = createVehicle(c.type, color);
+  player = v;
   P.halfW = player.halfW * 0.94;
   P.halfL = player.halfL * 0.95;
   const spec = player.def.spec || { hn: 1 };
@@ -143,8 +194,8 @@ const app = {
     if (state !== 'menu' || id === profile.map) return;
     profile.map = id;
     save();
-    buildWorld();
     ui.refreshMenu();
+    buildWorld().then(() => ui.screen('menu'));
   },
   onTab(name) {
     menuTab = name;
@@ -200,7 +251,7 @@ const app = {
     save();
     if (key === 'quality') {
       applyQuality();
-      buildWorld();
+      buildWorld().then(() => ui.screen('menu'));
       scene.traverse((o) => {
         const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
         ms.forEach((m) => (m.needsUpdate = true));
@@ -644,7 +695,8 @@ function tick(dt) {
 }
 
 function render() {
-  if (world.night && S.quality !== 'low') composer.render();
+  grade.uniforms.time.value = time % 100;
+  if (S.quality !== 'low') composer.render();
   else renderer.render(scene, camera);
 }
 
@@ -667,11 +719,31 @@ addEventListener('resize', () => {
 /* ---------- Старт ---------- */
 document.fonts?.ready.then(boot, boot);
 let booted = false;
-function boot() {
+async function boot() {
   if (booted) return;
   booted = true;
-  buildWorld();
-  buildPlayer(car, paintOf(car));
+  // коли от assets/cars/cars.json (по желание)
+  try {
+    const res = await fetch('assets/cars/cars.json', { cache: 'no-cache' });
+    const list = res.ok ? (await res.json()).cars || [] : [];
+    for (const e of list) {
+      if (!e.file || !e.name) continue;
+      CARS.push({
+        id: `glb:${e.id || e.file}`, name: e.name, type: 'model', model: e, price: e.price ?? 5000,
+        vmax: e.vmax ?? 66, accel: e.accel ?? 12, grip: e.grip ?? 1, brake: e.brake ?? 34, nitro: e.nitro ?? 3.5,
+        paint: 0, note: e.note || '', credit: e.credit || '',
+      });
+      if (e.credit) ui.addCredits([`Кола „${e.name}“: ${e.credit}`]);
+    }
+  } catch (err) {
+    console.warn('assets/cars/cars.json не се прочете', err);
+  }
+  car = CARS.find((c) => c.id === profile.car) || CARS[0];
+  stats = carStats(car, profile.upgrades[car.id]);
+  ui.syncGarage();
+  ui.refreshMenu();
+  await buildPlayer(car, paintOf(car));
+  await buildWorld();
   state = 'menu';
   for (let i = 0; i < 3; i++) tick(1 / 60);
   camera.position.copy(camPos);

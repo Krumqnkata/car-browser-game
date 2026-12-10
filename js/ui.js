@@ -100,6 +100,8 @@ export class UI {
     $('carIndex').textContent = `${this.garageIdx + 1} / ${CARS.length}`;
     $('carName').textContent = car.name;
     $('carNote').textContent = car.note;
+    $('carCredit').textContent = car.credit ? `Модел: ${car.credit}` : '';
+    $('paintBlock').style.display = car.model && car.paintable === false ? 'none' : '';
 
     const rows = [
       ['Макс. скорост', `${kmh(st.vmax)} км/ч`, base.vmax / MAXV, st.vmax / MAXV],
@@ -178,6 +180,19 @@ export class UI {
       act.textContent = 'Карай тази кола';
       act.onclick = () => this.app.selectCar(car);
     }
+  }
+
+  addCredits(list) {
+    const ul = $('credits');
+    for (const text of list) {
+      const li = document.createElement('li');
+      li.textContent = text;
+      ul.appendChild(li);
+    }
+  }
+
+  syncGarage() {
+    this.garageIdx = Math.max(0, CARS.findIndex((c) => c.id === this.p.car));
   }
 
   refreshSettings() {
