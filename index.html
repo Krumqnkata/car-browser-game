@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Neon Highway: нощна магистрала</title>
+  <meta name="description" content="3D игра с кола в браузъра: изпреварвай трафика по безкрайната нощна магистрала.">
+  <meta name="theme-color" content="#07030f">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307030f'/%3E%3Cpath d='M14 40l6-12h24l6 12v6H14z' fill='%23ff2f8e'/%3E%3Ccircle cx='22' cy='46' r='5' fill='%2322e4ff'/%3E%3Ccircle cx='42' cy='46' r='5' fill='%2322e4ff'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,400;0,500;0,600;0,700;0,800;1,700;1,900&family=Unbounded:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="ui">
+    <!-- Зареждане -->
+    <section id="loading" class="screen show">
+      <div class="loading-box">
+        <div class="loader"><span></span><span></span><span></span></div>
+        <p id="loadingText">Загряваме двигателя…</p>
+      </div>
+    </section>
+
+    <!-- Главно меню -->
+    <section id="menu" class="screen">
+      <div class="menu-card glass">
+        <span class="kicker">Нощна магистрала · безкрайно изпреварване</span>
+        <h1 class="title">NEON<br><em>HIGHWAY</em></h1>
+
+        <div class="menu-best">
+          <span class="label">Рекорд</span>
+          <strong id="menuBest" class="num">0</strong>
+        </div>
+
+        <div class="field">
+          <span class="label">Цвят на колата <b id="paintName"></b></span>
+          <div id="swatches" class="swatches" role="radiogroup" aria-label="Цвят на колата"></div>
+        </div>
+
+        <button id="playBtn" class="btn btn-primary">
+          <span>Карай</span><kbd>Enter</kbd>
+        </button>
+
+        <div class="controls">
+          <div class="ctrl"><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span>Завиване</span></div>
+          <div class="ctrl"><span class="keys"><kbd>↑</kbd></span><span>Газ</span></div>
+          <div class="ctrl"><span class="keys"><kbd>↓</kbd></span><span>Спирачка</span></div>
+          <div class="ctrl"><span class="keys"><kbd class="wide">Space</kbd></span><span>Нитро</span></div>
+          <div class="ctrl"><span class="keys"><kbd>P</kbd></span><span>Пауза</span></div>
+          <div class="ctrl"><span class="keys"><kbd>M</kbd></span><span>Звук</span></div>
+        </div>
+        <p class="hint">Минавай <b>на косъм</b> покрай колите за бонус точки, комбо и нитро.</p>
+      </div>
+    </section>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div class="hud-top">
+        <div class="panel glass score-panel">
+          <span class="label">Точки</span>
+          <div class="score-row">
+            <span id="score" class="num big">0</span>
+            <span id="mult" class="mult">x1.0</span>
+          </div>
+          <div class="combo"><i id="comboFill"></i></div>
+        </div>
+
+        <div class="panel glass center-panel">
+          <div><span class="label">Разстояние</span><span id="dist" class="num">0.00 km</span></div>
+          <div class="sep"></div>
+          <div><span class="label">Монети</span><span id="coins" class="num">0</span></div>
+        </div>
+
+        <div class="right-col">
+          <div class="icon-row">
+            <button id="btnSound" class="icon-btn glass" aria-label="Звук" title="Звук (M)">
+              <svg viewBox="0 0 24 24" class="ic-on"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none"/></svg>
+              <svg viewBox="0 0 24 24" class="ic-off"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6" fill="none"/></svg>
+            </button>
+            <button id="btnGlow" class="icon-btn glass" aria-label="Неонов блясък" title="Неонов блясък (G)">
+              <svg viewBox="0 0 24 24"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/></svg>
+            </button>
+            <button id="btnPause" class="icon-btn glass" aria-label="Пауза" title="Пауза (P)">
+              <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+            </button>
+          </div>
+          <div class="panel glass best-panel">
+            <span class="label">Рекорд</span>
+            <span id="best" class="num">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="popups"></div>
+      <div id="countdown"></div>
+
+      <div class="hud-bottom">
+        <div id="nitroBox" class="panel glass nitro">
+          <div class="nitro-head"><span class="label">Нитро</span><kbd>Space</kbd></div>
+          <div class="nitro-bar"><i id="nitroFill"></i><div class="segs"></div></div>
+        </div>
+
+        <div class="speedo">
+          <svg viewBox="0 0 200 200" aria-hidden="true">
+            <defs>
+              <linearGradient id="spdGrad" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0" stop-color="#22e4ff"/>
+                <stop offset=".55" stop-color="#8b5cff"/>
+                <stop offset="1" stop-color="#ff2f8e"/>
+              </linearGradient>
+              <filter id="glowF" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="3" result="b"/>
+                <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>
+            </defs>
+            <circle cx="100" cy="100" r="94" class="speedo-bg"/>
+            <circle cx="100" cy="100" r="80" class="arc-track" transform="rotate(135 100 100)" stroke-dasharray="377 503"/>
+            <circle id="speedFill" cx="100" cy="100" r="80" class="arc-fill" transform="rotate(135 100 100)" stroke-dasharray="0 503" filter="url(#glowF)"/>
+            <g id="ticks"></g>
+            <g id="needle" transform="rotate(135 100 100)"><line x1="150" y1="100" x2="182" y2="100"/></g>
+          </svg>
+          <div class="speedo-read">
+            <span id="speedNum">0</span>
+            <small>км/ч</small>
+            <span class="gear"><b id="gearNum">1</b>ПРЕДАВКА</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Пауза -->
+    <section id="pause" class="screen dim">
+      <div class="card glass">
+        <h2>Пауза</h2>
+        <div class="btn-col">
+          <button id="resumeBtn" class="btn btn-primary"><span>Продължи</span><kbd>P</kbd></button>
+          <button id="restartBtn" class="btn btn-ghost"><span>Започни отначало</span><kbd>R</kbd></button>
+          <button id="pauseMenuBtn" class="btn btn-ghost"><span>Главно меню</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Край -->
+    <section id="over" class="screen dim">
+      <div class="card glass over-card">
+        <span class="kicker">Катастрофа</span>
+        <h2>Край на играта</h2>
+        <div class="final">
+          <span id="overScore" class="num">0</span>
+          <span id="overRecord" class="record-badge">Нов рекорд!</span>
+        </div>
+        <div class="stats">
+          <div><span class="label">Разстояние</span><b id="statDist" class="num">0</b></div>
+          <div><span class="label">Макс. скорост</span><b id="statSpeed" class="num">0</b></div>
+          <div><span class="label">На косъм</span><b id="statNear" class="num">0</b></div>
+          <div><span class="label">Монети</span><b id="statCoins" class="num">0</b></div>
+        </div>
+        <p class="over-best">Рекорд: <b id="overBest" class="num">0</b></p>
+        <div class="btn-col">
+          <button id="againBtn" class="btn btn-primary"><span>Още веднъж</span><kbd>Enter</kbd></button>
+          <button id="overMenuBtn" class="btn btn-ghost"><span>Главно меню</span></button>
+        </div>
+      </div>
+    </section>
+
+    <div id="flash"></div>
+
+    <!-- Сензорно управление -->
+    <div id="touch" class="touch">
+      <div class="touch-left">
+        <button class="tbtn" data-key="left" aria-label="Наляво"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button class="tbtn" data-key="right" aria-label="Надясно"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <div class="touch-right">
+        <button class="tbtn small" data-key="brake" aria-label="Спирачка">СТОП</button>
+        <button class="tbtn nitro-btn" data-key="nitro" aria-label="Нитро">N₂O</button>
+        <button class="tbtn" data-key="gas" aria-label="Газ"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
