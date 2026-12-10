@@ -7,10 +7,12 @@ const COLORS = [
   ['#2f5f8a', 5], ['#5c1420', 4], ['#1d3b2a', 4], ['#bba98a', 4], ['#d8d2c0', 3], ['#6f7340', 2],
 ];
 const TYPES = [
-  ['sedan', 22], ['hatch', 20], ['wagon', 10], ['suv', 14], ['van', 7], ['pickup', 6], ['sport', 3], ['muscle', 2],
-  ['truck', 6], ['semi', 4], ['bus', 2], ['police', 1.2],
+  ['sedan', 18], ['hatch', 18], ['wagon', 12], ['suv', 12], ['exec', 6], ['ev', 3], ['van', 7], ['pickup', 5], ['sport', 2], ['gt', 2], ['muscle', 2],
+  ['lada', 6], ['truck', 6], ['semi', 4], ['bus', 2], ['police', 1.2],
 ];
-const BIG = new Set(['truck', 'semi', 'bus']);
+const BIG = new Set(['truck', 'semi', 'bus', 'tractor']);
+// бавните: жигулата и тракторът, в най-дясната лента
+const SLOW = { lada: 0.72, tractor: 0.42 };
 const SPAWN_Z = -270;
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -31,13 +33,13 @@ export class Traffic {
     this.configure({});
   }
 
-  configure({ twoWay = false, density = 1, city = false }) {
+  configure({ twoWay = false, density = 1, city = false, rural = false }) {
     this.twoWay = twoWay;
     this.density = density;
     this.city = city;
     this.dirs = twoWay ? [-1, -1, 1, 1] : [1, 1, 1, 1];
     this.laneSpeed = twoWay ? [21, 24, 23, 19] : [27, 24, 21, 18];
-    this.types = city ? [...TYPES, ['taxi', 6]] : TYPES;
+    this.types = city ? [...TYPES, ['taxi', 6]] : rural ? [...TYPES, ['tractor', 2.5]] : TYPES;
   }
 
   reset() {
@@ -96,7 +98,9 @@ export class Traffic {
       let key = weighted(this.types);
       const outer = this.twoWay ? lane === 0 || lane === 3 : lane >= 2;
       if (BIG.has(key) && !outer) key = 'sedan';
+      if (key === 'tractor' && lane !== (this.twoWay ? 3 : 3)) key = 'lada';
       const v = this.get(key);
+      v.chaser = false;
       v.lane = lane;
       v.dir = dir;
       v.x = LANES[lane];
@@ -107,7 +111,7 @@ export class Traffic {
       v.spinV = 0;
       v.passed = false;
       v.minGap = Infinity;
-      const k = BIG.has(key) ? 0.75 : key === 'sport' || key === 'muscle' ? 1.12 : 1;
+      const k = SLOW[key] || (BIG.has(key) ? 0.75 : key === 'sport' || key === 'muscle' || key === 'gt' ? 1.12 : 1);
       v.base = (this.laneSpeed[lane] + rand(-2, 2) + diff * 4) * k;
       v.speed = v.base;
       v.group.position.set(v.x, 0, v.z);
@@ -134,21 +138,70 @@ export class Traffic {
   }
 
   // Клаксон: колата пред играча се отбива, ако има място
-  honk(P) {
-    let best = null;
-    for (const v of this.active) {
-      if (v.wrecked || v.lc || v.dir < 0) continue;
-      if (Math.abs(v.x - P.x) < 1.8 && v.z < -5 && v.z > -80 && (!best || v.z > best.z)) best = v;
+  // Клаксон или мигане с дългите: колата пред играча се отбива. Сирената гони всички в лентата.
+  honk(P, range = 80, all = false) {
+    const list = this.active
+      .filter((v) => !v.wrecked && !v.lc && !v.chaser && v.dir > 0 && Math.abs(v.x - P.x) < 1.8 && v.z < -5 && v.z > -range)
+      .sort((a, b) => b.z - a.z);
+    let moved = 0;
+    for (const v of all ? list : list.slice(0, 1)) {
+      const dirs = Math.random() < 0.5 ? [1, -1] : [-1, 1];
+      for (const d of dirs) if (this.startLaneChange(v, v.lane + d, 0.3)) { moved++; break; }
     }
-    if (!best) return false;
-    const dirs = Math.random() < 0.5 ? [1, -1] : [-1, 1];
-    for (const d of dirs) if (this.startLaneChange(best, best.lane + d, 0.3)) return true;
-    return false;
+    return moved;
+  }
+
+  // КАТ: полицейска кола, която гони играча отзад
+  spawnChaser(P) {
+    const v = this.get('police');
+    let lane = 0;
+    LANES.forEach((x, i) => { if (Math.abs(x - P.x) < Math.abs(LANES[lane] - P.x)) lane = i; });
+    Object.assign(v, { chaser: true, lane, dir: 1, x: LANES[lane], z: 75, yaw: 0, lc: null, wrecked: false, spinV: 0, passed: true, minGap: Infinity, base: 0, speed: P.speed + 8 });
+    v.group.position.set(v.x, 0, v.z);
+    v.group.rotation.set(0, 0, 0);
+    setBlinkers(v, false, false);
+    this.active.push(v);
+    return v;
+  }
+
+  get chasers() {
+    return this.active.filter((v) => v.chaser && !v.wrecked);
+  }
+
+  updateChaser(v, dt, P, ev) {
+    const desired = Math.min(P.speed + (v.z > 25 ? 15 : v.z > 8 ? 7 : 1.5), 94);
+    v.speed += THREE.MathUtils.clamp(desired - v.speed, -16 * dt, 9 * dt);
+    // заобикаля колите пред себе си, иначе се лепи за играча
+    let tx = P.x;
+    const blocked = (x) => this.active.some((o) => o !== v && !o.chaser && Math.abs(o.x - x) < 2 && o.z < v.z && v.z - o.z < 20 + o.halfL);
+    if (blocked(v.x)) {
+      let best = null;
+      for (const lx of LANES) if (!blocked(lx) && (best === null || Math.abs(lx - v.x) < Math.abs(best - v.x))) best = lx;
+      if (best !== null) tx = best;
+    }
+    const dx = tx - v.x;
+    v.x += THREE.MathUtils.clamp(dx, -5.5 * dt, 5.5 * dt);
+    v.yaw = THREE.MathUtils.clamp(-dx * 0.05, -0.12, 0.12);
+    setBrake(v, desired < v.speed - 1);
+    // удар с друга кола: полицаят излиза от играта
+    for (const o of this.active) {
+      if (o === v || o.chaser || o.wrecked) continue;
+      if (Math.abs(o.z - v.z) < o.halfL + v.halfL - 0.2 && Math.abs(o.x - v.x) < o.halfW + v.halfW - 0.1) {
+        v.wrecked = o.wrecked = true;
+        v.spinV = (Math.random() - 0.5) * 6;
+        o.spinV = (Math.random() - 0.5) * 3;
+        ev.copCrash++;
+        break;
+      }
+    }
+    const behind = v.z;
+    if (behind > -3 && behind < v.halfL + P.halfL + 3.5 && Math.abs(v.x - P.x) < 3) ev.copClose = true;
+    ev.copDist = Math.min(ev.copDist ?? Infinity, Math.max(0, behind - v.halfL - P.halfL));
   }
 
   update(dt, P, diff, allowSpawn) {
     this.time += dt;
-    const ev = { crash: null, nearMiss: 0, oncoming: 0 };
+    const ev = { crash: null, nearMiss: 0, oncoming: 0, escaped: 0, copCrash: 0, copClose: false, copDist: null };
     const target = Math.round((6 + diff * 12) * this.density);
     this.spawnCd -= dt;
     if (allowSpawn && this.active.length < target && this.spawnCd <= 0) {
@@ -164,7 +217,9 @@ export class Traffic {
 
     for (let i = this.active.length - 1; i >= 0; i--) {
       const v = this.active[i];
-      if (v.wrecked) {
+      if (v.chaser && !v.wrecked) {
+        this.updateChaser(v, dt, P, ev);
+      } else if (v.wrecked) {
         v.speed = Math.max(0, v.speed - 20 * dt);
         v.yaw += v.spinV * dt;
         v.spinV *= Math.exp(-1.5 * dt);
@@ -228,7 +283,9 @@ export class Traffic {
         }
       }
 
-      if (v.z > 45 || v.z < -480) {
+      if (v.chaser && v.z > 170 && !v.wrecked) ev.escaped++;
+      if ((v.chaser ? v.z > 170 : v.z > 45) || v.z < -480) {
+        v.chaser = false;
         this.release(v);
         this.active.splice(i, 1);
       }

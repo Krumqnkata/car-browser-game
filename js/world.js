@@ -312,7 +312,20 @@ export class World {
     this.scene = scene;
     this.renderer = renderer;
     this.id = mapId;
-    this.theme = THEMES[mapId];
+    // копие на темата, за да може дъждът да я промени
+    const base = THEMES[mapId];
+    const T = (this.theme = { ...base, road: { ...base.road }, hdri: { ...base.hdri }, fog: [...base.fog] });
+    if (opts.rain && T.weather !== 'snow') {
+      T.weather = 'rain';
+      T.rainy = true;
+      T.road.wet = true;
+      T.exposure *= 0.85;
+      T.fog[1] *= T.night ? 1.2 : 1.8;
+      T.hdri.bg *= 0.65;
+      if (T.hdri.sunI) T.hdri.sunI *= 0.3;
+    } else if (!opts.rain && T.weather === 'rain') {
+      T.weather = null;
+    }
     this.quality = opts.quality || 'high';
     this.twoWay = !!opts.twoWay;
     this.root = new THREE.Group();
@@ -368,6 +381,7 @@ export class World {
       // Мъглата е с цвета на хоризонта, за да се слива с небето.
       if (!T.night) {
         const f = this.scene.fog.color.setRGB(info.horizon[0], info.horizon[1], info.horizon[2]).multiplyScalar(T.hdri.bg);
+        if (T.rainy) f.lerp(new THREE.Color(0.42, 0.44, 0.47), 0.6);
         // много ярък хоризонт (залез) избелва всичко; ограничаваме яркостта на мъглата
         const lum = 0.2126 * f.r + 0.7152 * f.g + 0.0722 * f.b;
         if (lum > (T.fogMax || 1.1)) f.multiplyScalar((T.fogMax || 1.1) / lum);
@@ -573,6 +587,7 @@ export class World {
     }
     if (T.city) this.buildCity();
     this.buildSigns();
+    this.buildPotholes();
   }
 
   /* Нощен град: сгради, лампи и светлини върху мокрия асфалт */
@@ -847,6 +862,79 @@ export class World {
     const sign = new THREE.Mesh(new THREE.BoxGeometry(12, 1.5, 0.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: this.night ? 0.4 : 0 }));
     sign.position.set(0, 6.0, 0.3);
     g.add(sign);
+    g.position.z = z - this.scenery.group.position.z;
+    this.scenery.group.add(g);
+    this.checkpoints.push(g);
+    return g;
+  }
+
+  /* Дупки: българската класика. main.js проверява дали гумите минават през тях. */
+  buildPotholes() {
+    const n = { tracia: 14, rila: 12, coast: 9, desert: 6, city: 7 }[this.id] || 8;
+    const tex = canvasTex(128, 128, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      g.translate(w / 2, h / 2);
+      g.beginPath();
+      for (let i = 0; i <= 24; i++) {
+        const a = (i / 24) * Math.PI * 2, r = 44 + Math.random() * 16;
+        i ? g.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.8) : g.moveTo(Math.cos(a) * r, Math.sin(a) * r * 0.8);
+      }
+      g.closePath();
+      g.fillStyle = 'rgba(60,56,52,0.9)';
+      g.fill();
+      g.scale(0.75, 0.75);
+      g.fillStyle = 'rgba(14,13,12,0.95)';
+      g.fill();
+      for (let i = 0; i < 40; i++) {
+        g.fillStyle = `rgba(${90 + Math.random() * 60},${85 + Math.random() * 50},${80 + Math.random() * 40},0.9)`;
+        g.fillRect((Math.random() - 0.5) * 120, (Math.random() - 0.5) * 100, 3 + Math.random() * 4, 3 + Math.random() * 4);
+      }
+    }, false);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: this.theme.road.wet ? 0.15 : 0.9, polygonOffset: true, polygonOffsetFactor: -3 });
+    const geo = new THREE.PlaneGeometry(1.5, 1.2).rotateX(-Math.PI / 2).translate(0, 0.008, 0);
+    const mesh = this.scenery.add(geo, mat, n, (it) => {
+      it.x = LANES[(Math.random() * 4) | 0] + (Math.random() < 0.5 ? -0.85 : 0.85) + rand(-0.15, 0.15);
+      it.ry = Math.random() * Math.PI;
+      it.s = rand(0.8, 1.25);
+      it.hit = false;
+    }, { cast: false });
+    mesh.receiveShadow = true;
+    mesh.renderOrder = 2;
+    this.potholes = this.scenery.kinds[this.scenery.kinds.length - 1].items;
+  }
+
+  // Радар за скорост вдясно от пътя
+  addRadar(z) {
+    const g = new THREE.Group();
+    const metal = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.35 });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 5.2, 10), metal);
+    pole.position.set(10.2, 2.6, 0);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.12), metal);
+    arm.position.set(9.2, 5.1, 0);
+    const cam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.4, 0.75), new THREE.MeshStandardMaterial({ color: 0xd8d8d2, roughness: 0.5 }));
+    cam.position.set(8.25, 4.85, 0);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.1, metalness: 0.5 }));
+    lens.position.set(8.25, 4.85, -0.4);
+    const tex = canvasTex(256, 256, (c, w, h) => {
+      c.fillStyle = '#f2f2ee';
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = '#1b4fa0';
+      c.fillRect(10, 10, w - 20, h - 20);
+      c.fillStyle = '#f2f2ee';
+      c.fillRect(60, 95, 120, 75);
+      c.beginPath();
+      c.arc(120, 132, 26, 0, 7);
+      c.fillStyle = '#1b4fa0';
+      c.fill();
+      c.fillStyle = '#f2f2ee';
+      c.font = '700 40px "Fira Sans Condensed", Arial';
+      c.textAlign = 'center';
+      c.fillText('РАДАР', w / 2, 225);
+    }, false);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 0.05), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+    sign.position.set(10.2, 3.6, -0.12);
+    for (const m of [pole, arm, cam, sign]) m.castShadow = true;
+    g.add(pole, arm, cam, lens, sign);
     g.position.z = z - this.scenery.group.position.z;
     this.scenery.group.add(g);
     this.checkpoints.push(g);

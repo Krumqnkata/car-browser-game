@@ -1,21 +1,25 @@
-import { CARS, MAPS, MODES, PAINTS, UPGRADES, MAX_LEVEL, upgradeCost, carStats } from './data.js';
+import { CARS, MAPS, MODES, PAINTS, UPGRADES, MAX_LEVEL, TUNING, DEFAULT_TUNING, upgradeCost, carStats } from './data.js';
+import { STATIONS } from './radio.js';
+import { pick, LOADING } from './jokes.js';
 
 const $ = (id) => document.getElementById(id);
 export const fmt = (n) => Math.floor(n).toLocaleString('bg-BG');
 export const money = (n) => `${fmt(n)} €`;
 const kmh = (ms) => Math.round(ms * 3.6);
 const MAXV = Math.max(...CARS.map((c) => carStats(c, { engine: MAX_LEVEL }).vmax));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 export class UI {
   constructor(app) {
     this.app = app;
     this.p = app.profile;
     this.last = {};
+    this.lbSource = 'local';
     this.garageIdx = Math.max(0, CARS.findIndex((c) => c.id === this.p.car));
-    this.el = (id) => $(id);
     this.buildTach();
     this.buildModes();
     this.buildMaps();
+    this.buildStations();
     this.bind();
     this.refreshMenu();
   }
@@ -49,7 +53,7 @@ export class UI {
       b.innerHTML = '<span class="route"></span><b></b><small></small>';
       b.querySelector('.route').textContent = m.route;
       b.querySelector('b').textContent = m.name;
-      b.querySelector('small').textContent = m.time;
+      b.querySelector('small').textContent = `${m.time} · ${m.note}`;
       b.title = m.note;
       b.addEventListener('click', () => {
         b.blur();
@@ -57,6 +61,23 @@ export class UI {
       });
       wrap.appendChild(b);
     });
+  }
+
+  buildStations() {
+    const wrap = $('stations');
+    const off = document.createElement('button');
+    off.className = 'station';
+    off.dataset.i = '-1';
+    off.innerHTML = '<b>Изключено</b><small>Само двигателят</small>';
+    wrap.appendChild(off);
+    STATIONS.forEach((s, i) => {
+      const b = document.createElement('button');
+      b.className = 'station';
+      b.dataset.i = String(i);
+      b.innerHTML = `<b>${esc(s.name)}</b><small>${esc(s.genre)}</small>`;
+      wrap.appendChild(b);
+    });
+    for (const b of wrap.children) b.addEventListener('click', () => this.app.tuneRadio(Number(b.dataset.i)));
   }
 
   refreshMenu() {
@@ -68,15 +89,23 @@ export class UI {
       b.querySelector('em').textContent = best ? fmt(best) : '';
     }
     for (const b of $('maps').children) b.setAttribute('aria-checked', String(b.dataset.id === p.map));
+    const fixed = MAPS.find((m) => m.id === p.map)?.fixedWeather;
+    for (const b of $('setWeather').children) {
+      b.setAttribute('aria-pressed', String(!fixed && b.dataset.v === p.weather));
+      b.disabled = !!fixed;
+    }
     $('modeBest').textContent = fmt(p.best[p.mode] || 0);
+    $('tasksDot').hidden = !(p.missions || []).some((m) => m.done) && p.daily.last === p.daily.shown;
     this.refreshGarage();
     this.refreshSettings();
+    if (this.currentTab === 'tasks') this.refreshTasks();
   }
 
   tab(name) {
     for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
-    for (const t of ['play', 'garage', 'settings']) $(`tab-${t}`).classList.toggle('show', t === name);
+    for (const t of ['play', 'garage', 'tasks', 'settings']) $(`tab-${t}`).classList.toggle('show', t === name);
     this.currentTab = name;
+    if (name === 'tasks') this.refreshTasks();
     this.app.onTab(name);
   }
 
@@ -108,7 +137,7 @@ export class UI {
       ['0–100 км/ч', `${(85 / st.accel).toFixed(1)} с`, base.accel / 20, st.accel / 20],
       ['Сцепление', `${Math.round(st.grip * 100)}`, base.grip / 1.6, st.grip / 1.6],
       ['100–0 км/ч', `${Math.round(1080 / st.brake)} м`, base.brake / 60, st.brake / 60],
-      ['Нитро', `${st.nitro.toFixed(1)} с`, base.nitro / 7, st.nitro / 7],
+      [car.electric ? 'Буст' : 'Нитро', `${st.nitro.toFixed(1)} с`, base.nitro / 7, st.nitro / 7],
     ];
     const dl = $('carStats');
     dl.innerHTML = '';
@@ -117,8 +146,7 @@ export class UI {
       dt.textContent = label;
       const meter = document.createElement('div');
       meter.className = 'meter';
-      meter.innerHTML = `<i style="width:${Math.min(100, b * 100).toFixed(1)}%"><b style="width:${Math.min(100, ((b - a) / b) * 100).toFixed(1)}%;margin-left:auto"></b></i>`;
-      meter.firstChild.style.display = 'flex';
+      meter.innerHTML = `<i style="width:${Math.min(100, b * 100).toFixed(1)}%;display:flex"><b style="width:${Math.min(100, ((b - a) / b) * 100).toFixed(1)}%;margin-left:auto"></b></i>`;
       const dd = document.createElement('dd');
       dd.textContent = val;
       dl.append(dt, meter, dd);
@@ -140,6 +168,29 @@ export class UI {
     }
     [...pw.children].forEach((b, i) => b.setAttribute('aria-checked', String(i === paintIdx)));
     $('paintName').textContent = PAINTS[paintIdx].name;
+
+    // тунинг: само за купени коли, направени в код
+    const tunable = owned && !car.model;
+    $('tuningBlock').style.display = tunable ? '' : 'none';
+    if (tunable) {
+      const t = { ...DEFAULT_TUNING, ...(p.tuning[car.id] || {}) };
+      const tw = $('tuning');
+      tw.innerHTML = '';
+      for (const [key, def] of Object.entries(TUNING)) {
+        const row = document.createElement('div');
+        row.className = 'tune-row';
+        row.innerHTML = `<span>${esc(def.name)}</span><div class="seg"></div>`;
+        const seg = row.querySelector('.seg');
+        for (const [val, label, color] of def.options) {
+          const b = document.createElement('button');
+          b.innerHTML = (color ? `<i class="rim-dot" style="background:${color}"></i>` : '') + esc(label);
+          b.setAttribute('aria-pressed', String(t[key] === val));
+          b.addEventListener('click', () => this.app.setTuning(car, key, val));
+          seg.appendChild(b);
+        }
+        tw.appendChild(row);
+      }
+    }
 
     $('upgradeBlock').style.display = owned ? '' : 'none';
     const uw = $('upgrades');
@@ -170,16 +221,129 @@ export class UI {
     const act = $('carAction');
     act.disabled = false;
     if (!owned) {
-      act.textContent = p.cash >= car.price ? `Купи за ${money(car.price)}` : `Цена ${money(car.price)} · не стигат ${money(car.price - p.cash)}`;
+      act.textContent = p.cash >= car.price ? `Купи за ${money(car.price)}` : `Не стигат ${money(car.price - p.cash)}. Карай още малко.`;
       act.disabled = p.cash < car.price;
       act.onclick = () => this.app.buyCar(car);
     } else if (p.car === car.id) {
-      act.textContent = 'Тази кола е избрана';
+      act.textContent = 'Тази е под блока';
       act.disabled = true;
     } else {
       act.textContent = 'Карай тази кола';
       act.onclick = () => this.app.selectCar(car);
     }
+  }
+
+  /* ---------- Задачи, класиране, статистика ---------- */
+  refreshTasks() {
+    const p = this.p;
+    const d = p.daily;
+    $('dailyInfo').innerHTML = d.lastReward
+      ? `Дневен бонус: <b>+${money(d.lastReward)}</b> (ден ${d.streak} подред). Заплатата от гурбета пристигна. Влизай всеки ден за повече.`
+      : 'Влизай всеки ден за дневен бонус.';
+    d.shown = d.last;
+    $('tasksDot').hidden = true;
+    const mw = $('missions');
+    mw.innerHTML = '';
+    for (const m of p.missions) {
+      const row = document.createElement('div');
+      row.className = 'mission';
+      const prog = Math.min(m.target, m.progress || 0);
+      const show = (v) => (m.type === 'dist' || m.type === 'oncoming' ? v.toFixed(1) : fmt(v));
+      row.innerHTML = `<p></p><em>${money(m.reward)}</em><div class="mbar"><i style="width:${((prog / m.target) * 100).toFixed(0)}%"></i></div><small>${m.done ? 'Изпълнена' : `${show(prog)} / ${show(m.target)} (най-добро за едно каране)`}</small>`;
+      row.querySelector('p').textContent = m.text;
+      mw.appendChild(row);
+    }
+    const mode = MODES.find((m) => m.id === p.mode);
+    $('lbMode').textContent = mode ? `· ${mode.name}` : '';
+    for (const b of $('lbSource').children) {
+      b.setAttribute('aria-pressed', String(b.dataset.v === this.lbSource));
+      if (b.dataset.v === 'online') b.disabled = !this.app.onlineEnabled;
+    }
+    this.renderLeaderboard();
+    $('nickInput').value = p.name;
+    this.renderOnline();
+    const t = p.totals;
+    const rows = [
+      ['Изминати километри', `${fmt(t.dist / 1000)} км`],
+      ['Карания', fmt(t.runs)],
+      ['Минавания на косъм', fmt(t.near)],
+      ['Най-висока скорост', `${fmt(t.topKmh)} км/ч`],
+      ['Най-бърз радар', `${fmt(t.radarBest)} км/ч`],
+      ['Избягал от КАТ', fmt(t.escaped)],
+      ['Патрулки в канавката', fmt(t.copCrash)],
+      ['Хванати дупки', fmt(t.potholes)],
+      ['Колко пъти мигна с дългите', fmt(t.flashed)],
+    ];
+    $('statsList').innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+  }
+
+  async renderLeaderboard() {
+    const ol = $('leaderboard');
+    const p = this.p;
+    let list;
+    if (this.lbSource === 'online') {
+      ol.innerHTML = '<li class="empty">Зареждане…</li>';
+      list = await this.app.onlineTop(p.mode);
+      if (!list) {
+        ol.innerHTML = '<li class="empty">Онлайн класирането не е достъпно.</li>';
+        return;
+      }
+    } else list = (p.top[p.mode] || []).map((e) => ({ ...e, me: true }));
+    if (!list.length) {
+      ol.innerHTML = '<li class="empty">Още няма резултати. Карай!</li>';
+      return;
+    }
+    ol.innerHTML = list
+      .map((e) => `<li class="${e.me && this.lbSource === 'online' ? 'me' : ''}"><span>${esc(e.name || p.name)}<small>${esc(e.car || '')} · ${fmt((e.dist || 0) / 1000)} км</small></span><b>${fmt(e.score)}</b></li>`)
+      .join('');
+  }
+
+  renderOnline() {
+    const box = $('onlineBox');
+    const st = this.app.onlineStatus();
+    if (!st.enabled) {
+      box.textContent = 'Онлайн класирането е изключено: няма настроен Firebase (виж js/firebase-config.js).';
+      return;
+    }
+    if (!st.ready) {
+      box.textContent = 'Свързване…';
+      return;
+    }
+    if (st.account) {
+      box.innerHTML = `Влязъл си като <b></b>. Прогресът се пази в облака.<br><button class="btn" id="signOutBtn">Изход</button>`;
+      box.querySelector('b').textContent = st.account;
+      $('signOutBtn').addEventListener('click', () => this.app.signOut());
+      return;
+    }
+    box.innerHTML = `
+      <p>Играеш анонимно. Влез, за да имаш същия прогрес на телефона и компютъра.</p>
+      <form id="authForm" class="auth-form">
+        <label>Имейл <input id="authEmail" type="email" autocomplete="username" required></label>
+        <label>Парола <input id="authPass" type="password" autocomplete="current-password" minlength="6" required></label>
+        <p id="authMsg" class="auth-msg" role="alert"></p>
+        <div class="btn-row">
+          <button class="btn primary" value="login">Вход</button>
+          <button class="btn" value="register">Регистрация</button>
+        </div>
+        <button type="button" class="link-btn" id="forgotBtn">Забравена парола</button>
+      </form>
+      <button class="btn" id="googleBtn">Вход с Google</button>`;
+    const form = $('authForm');
+    form.addEventListener('keydown', (e) => e.stopPropagation());
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const action = e.submitter?.value || 'login';
+      $('authMsg').textContent = action === 'login' ? 'Влизане…' : 'Регистрация…';
+      const err = await this.app.emailAuth(action, $('authEmail').value.trim(), $('authPass').value);
+      if (err) $('authMsg').textContent = err;
+    });
+    $('forgotBtn').addEventListener('click', async () => {
+      const email = $('authEmail').value.trim();
+      if (!email) return ($('authMsg').textContent = 'Напиши имейла си горе.');
+      const err = await this.app.resetPassword(email);
+      $('authMsg').textContent = err || 'Изпратихме ти имейл с линк за нова парола.';
+    });
+    $('googleBtn').addEventListener('click', () => this.app.googleSignIn());
   }
 
   addCredits(list) {
@@ -200,6 +364,35 @@ export class UI {
     for (const b of $('setQuality').children) b.setAttribute('aria-pressed', String(b.dataset.v === s.quality));
     for (const b of $('setCamera').children) b.setAttribute('aria-pressed', String(Number(b.dataset.v) === s.camera));
     $('setVolume').value = s.volume;
+    $('setRadioVol').value = s.radio;
+    this.refreshStations();
+  }
+
+  refreshStations() {
+    const cur = this.app.radioIndex?.() ?? -1;
+    for (const b of $('stations').children) b.setAttribute('aria-pressed', String(Number(b.dataset.i) === cur));
+  }
+
+  toast(html, ms = 5000) {
+    const t = $('toast');
+    t.innerHTML = html;
+    t.classList.add('show');
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
+  radioLabel(station, status) {
+    const el = $('radioLabel');
+    if (!station) {
+      el.innerHTML = 'Радио: <b>изключено</b>';
+    } else {
+      const s = status === 'loading' ? ' · търси сигнал' : status === 'error' ? ' · няма сигнал' : '';
+      el.innerHTML = `Радио: <b>${esc(station.name)}</b>${s}`;
+    }
+    el.classList.add('show');
+    clearTimeout(this.radioTimer);
+    this.radioTimer = setTimeout(() => el.classList.remove('show'), 3500);
+    this.refreshStations();
   }
 
   bind() {
@@ -221,9 +414,19 @@ export class UI {
     on('btnPause', () => a.togglePause());
     on('btnCam', () => a.cycleCamera());
     on('btnHorn', () => a.horn());
+    on('btnFlash', () => a.flashBeams());
+    on('btnRadio', () => a.nextRadio());
     for (const b of $('setQuality').children) b.addEventListener('click', () => a.setSetting('quality', b.dataset.v));
     for (const b of $('setCamera').children) b.addEventListener('click', () => a.setSetting('camera', Number(b.dataset.v)));
+    for (const b of $('setWeather').children) b.addEventListener('click', () => a.selectWeather(b.dataset.v));
+    for (const b of $('lbSource').children) b.addEventListener('click', () => {
+      this.lbSource = b.dataset.v;
+      this.refreshTasks();
+    });
     $('setVolume').addEventListener('input', (e) => a.setSetting('volume', Number(e.target.value)));
+    $('setRadioVol').addEventListener('input', (e) => a.setSetting('radio', Number(e.target.value)));
+    $('nickInput').addEventListener('change', (e) => a.setName(e.target.value));
+    $('nickInput').addEventListener('keydown', (e) => e.stopPropagation());
     on('resetBtn', () => $('confirmReset').showModal());
     $('confirmReset').addEventListener('close', () => {
       if ($('confirmReset').returnValue === 'ok') a.resetProgress();
@@ -255,8 +458,8 @@ export class UI {
     document.body.classList.toggle('playing', name === 'hud');
   }
 
-  loading(text) {
-    $('loadingText').textContent = text;
+  loading() {
+    $('loadingText').textContent = pick(LOADING);
     this.screen('loading');
   }
 
@@ -278,9 +481,12 @@ export class UI {
     }
   }
 
-  hudMode(mode) {
+  hudMode(mode, electric) {
     $('timer').style.display = mode === 'time' ? '' : 'none';
     $('laneBonus').classList.remove('show');
+    $('copBox').classList.toggle('show', mode === 'police');
+    $('bombBox').classList.toggle('show', mode === 'bomb');
+    $('nitroLabel').textContent = electric ? 'Буст' : 'N₂O';
     $('combo').innerHTML = '';
     this.last = {};
   }
@@ -300,6 +506,17 @@ export class UI {
       $('timer').classList.toggle('low', s.timeLeft < 10);
     }
     $('laneBonus').classList.toggle('show', !!s.oncomingBonus);
+    if (s.cop) {
+      const txt = s.cop.dist == null ? `КАТ: следваща патрулка след ${Math.ceil(s.cop.next)} с` : `КАТ: на ${Math.round(s.cop.dist)} м зад теб`;
+      this.setText('cop', 'copText', txt);
+      $('copFill').style.width = `${(s.cop.busted * 100).toFixed(0)}%`;
+      $('copBox').classList.toggle('danger', s.cop.busted > 0.3);
+    }
+    if (s.bomb) {
+      this.setText('bomb', 'bombText', s.bomb.grace > 0 ? `Шефът чака. Мин. ${s.bomb.min} км/ч след ${Math.ceil(s.bomb.grace)} с` : `Мин. ${s.bomb.min} км/ч, иначе си уволнен`);
+      $('bombFill').style.width = `${((1 - s.bomb.fuse) * 100).toFixed(0)}%`;
+      $('bombBox').classList.toggle('danger', s.bomb.fuse < 1);
+    }
     this.setText('speed', 'speedNum', String(Math.round(s.kmh)));
     this.setText('gear', 'gearNum', String(s.gear));
     const lit = Math.round(s.rpm * 16);
@@ -326,7 +543,7 @@ export class UI {
     if (wrap.children.length > 2) wrap.children[0].remove();
     for (const k of wrap.children) k.style.marginTop = `${(parseFloat(k.style.marginTop) || 0) - 56}px`;
     wrap.appendChild(d);
-    setTimeout(() => d.remove(), 1150);
+    setTimeout(() => d.remove(), 1300);
   }
 
   countdown(text) {
@@ -350,11 +567,15 @@ export class UI {
     $('overReason').textContent = r.reason;
     $('overScore').textContent = fmt(r.score);
     $('overRecord').classList.toggle('show', r.record);
+    $('overTag').textContent = r.tag;
     $('statDist').textContent = `${(r.dist / 1000).toFixed(2)} км`;
     $('statSpeed').textContent = `${Math.round(r.topKmh)} км/ч`;
     $('statNear').textContent = String(r.near);
     $('overBest').textContent = fmt(r.best);
-    $('statCash').textContent = `+ ${money(r.cash)}`;
+    $('fineLabel').textContent = r.fineLabel;
+    $('statFine').textContent = r.fine ? `− ${money(r.fine)}` : '0 €';
+    $('statCash').textContent = `${r.cash >= 0 ? '+' : '−'} ${money(Math.abs(r.cash))}`;
+    $('overMissions').innerHTML = r.missions.map((m) => `<p>Задача: ${esc(m.text)} <b>+${money(m.reward)}</b></p>`).join('');
     this.screen('over');
   }
 }

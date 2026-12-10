@@ -69,9 +69,25 @@ export class GameAudio {
     return { src, f, g };
   }
 
-  engine({ rpm = 0, load = 0, speed01 = 0, nitro = false, scrape = 0, on = false }) {
+  engine({ rpm = 0, load = 0, speed01 = 0, nitro = false, scrape = 0, on = false, electric = false }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    // електрическата кола само свири
+    const type = electric ? 'sine' : 'sawtooth';
+    if (this.osc1.type !== type) {
+      this.osc1.type = type;
+      this.osc2.type = electric ? 'sine' : 'square';
+    }
+    if (electric) {
+      this.osc1.frequency.setTargetAtTime(180 + speed01 * 900, t, 0.05);
+      this.osc2.frequency.setTargetAtTime(90 + speed01 * 450, t, 0.05);
+      this.engFilter.frequency.setTargetAtTime(3000, t, 0.1);
+      this.engGain.gain.setTargetAtTime(on ? 0.025 + load * 0.02 : 0, t, 0.1);
+      this.wind.g.gain.setTargetAtTime(on ? speed01 * speed01 * 0.25 : 0, t, 0.2);
+      this.hiss.g.gain.setTargetAtTime(on && nitro ? 0.13 : 0, t, 0.08);
+      this.scrape.g.gain.setTargetAtTime(on ? scrape * 0.3 : 0, t, 0.04);
+      return;
+    }
     const f = 32 + rpm * 125;
     this.osc1.frequency.setTargetAtTime(f, t, 0.04);
     this.osc2.frequency.setTargetAtTime(f * 0.5, t, 0.04);
@@ -140,6 +156,38 @@ export class GameAudio {
       o.start(t);
       o.stop(t + 0.5);
     }
+  }
+  // сирена: вой, който се повтаря, докато е включена
+  siren(level) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    if (!this.sirenOsc) {
+      this.sirenOsc = ctx.createOscillator();
+      this.sirenOsc.type = 'sawtooth';
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1200;
+      f.Q.value = 0.8;
+      this.sirenGain = ctx.createGain();
+      this.sirenGain.gain.value = 0;
+      this.sirenOsc.connect(f).connect(this.sirenGain).connect(this.master);
+      this.sirenOsc.start();
+    }
+    const t = ctx.currentTime;
+    this.sirenOsc.frequency.setTargetAtTime(650 + 350 * (0.5 + 0.5 * Math.sin(t * 5)), t, 0.03);
+    this.sirenGain.gain.setTargetAtTime(level * 0.09, t, 0.1);
+  }
+  thump() {
+    this.tone(55, 0.25, 0.6, 'sine', 0, 35);
+    this.burst({ type: 'lowpass', freq: 400, dur: 0.2, vol: 0.6 });
+  }
+  shutter() {
+    this.burst({ type: 'highpass', freq: 3000, dur: 0.06, vol: 0.4 });
+    this.burst({ type: 'highpass', freq: 2500, dur: 0.05, vol: 0.3 });
+  }
+  // тъжен тромбон: „уа-уа-уаааа“
+  sadTrombone() {
+    [[392, 0], [370, 0.35], [349, 0.7], [330, 1.05]].forEach(([f, d], i) => this.tone(f, i === 3 ? 1.1 : 0.35, 0.12, 'sawtooth', d, i === 3 ? 300 : null));
   }
   checkpoint() {
     this.tone(784, 0.12, 0.15, 'triangle');

@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <!-- Мащабирането с пръсти е изключено нарочно: пречи на сензорното управление в играта. -->
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>Магистрала: 3D игра с кола</title>
-  <meta name="description" content="3D игра с кола в браузъра: 5 маршрута, 4 режима, гараж с 6 коли и подобрения.">
+  <title>Джигит Симулатор</title>
+  <meta name="description" content="Джигит Симулатор: карай по български. Дупки, КАТ, чалга по радиото, Баумер 330д с тъмни стъкла.">
   <meta name="theme-color" content="#121315">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%230d6a3b'/%3E%3Crect x='5' y='5' width='54' height='54' rx='5' fill='none' stroke='%23f2f2ee' stroke-width='3'/%3E%3Cpath d='M30 14h4v8h-4zM30 28h4v8h-4zM30 42h4v8h-4z' fill='%23f2c230'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,22 +27,23 @@
   <div id="ui">
     <section id="loading" class="screen show" aria-live="polite">
       <div class="load">
-        <span class="wordmark">Магистрала</span>
+        <span class="wordmark">Джигит Симулатор</span>
         <div class="load-bar"><i></i></div>
-        <p id="loadingText">Зареждане на маршрута</p>
+        <p id="loadingText">Зареждаме газ за 20 лева</p>
       </div>
     </section>
 
     <!-- Главно меню -->
     <section id="menu" class="screen">
       <header class="topbar">
-        <span class="wordmark">Магистрала</span>
+        <span class="wordmark">Джигит Симулатор</span>
         <nav class="tabs" role="tablist" aria-label="Меню">
           <button role="tab" data-tab="play" aria-selected="true">Карай</button>
           <button role="tab" data-tab="garage" aria-selected="false">Гараж</button>
+          <button role="tab" data-tab="tasks" aria-selected="false">Задачи<i id="tasksDot" class="dot" hidden></i></button>
           <button role="tab" data-tab="settings" aria-selected="false">Настройки</button>
         </nav>
-        <div class="wallet"><span>Пари</span><b id="cash">0 €</b></div>
+        <div class="wallet"><span>Кинти</span><b id="cash">0 €</b></div>
       </header>
 
       <div class="sheet">
@@ -51,9 +52,15 @@
           <div id="modes" class="modes" role="radiogroup" aria-label="Режим"></div>
           <h2>Маршрут</h2>
           <div id="maps" class="maps" role="radiogroup" aria-label="Маршрут"></div>
+          <div class="setting">
+            <span>Време</span>
+            <div class="seg" id="setWeather">
+              <button data-v="clear">Ясно</button><button data-v="rain">Дъжд</button>
+            </div>
+          </div>
           <div class="start-row">
             <p class="best-line">Рекорд: <b id="modeBest">0</b></p>
-            <button id="playBtn" class="btn primary"><span>Старт</span><kbd>Enter</kbd></button>
+            <button id="playBtn" class="btn primary"><span>Палим</span><kbd>Enter</kbd></button>
           </div>
         </div>
 
@@ -73,11 +80,34 @@
             <h3>Боя <span id="paintName"></span></h3>
             <div id="paints" class="paints" role="radiogroup" aria-label="Боя"></div>
           </div>
+          <div id="tuningBlock">
+            <h3>Тунинг</h3>
+            <div id="tuning" class="tuning"></div>
+          </div>
           <div id="upgradeBlock">
             <h3>Подобрения</h3>
             <div id="upgrades" class="upgrades"></div>
           </div>
           <button id="carAction" class="btn primary wide"></button>
+        </div>
+
+        <div id="tab-tasks" class="tab" role="tabpanel">
+          <div id="dailyInfo" class="daily"></div>
+          <h2>Задачи</h2>
+          <div id="missions" class="missions"></div>
+          <h2>Класиране <span id="lbMode" class="sub"></span></h2>
+          <div class="seg small" id="lbSource">
+            <button data-v="local" aria-pressed="true">Този браузър</button><button data-v="online">Онлайн</button>
+          </div>
+          <ol id="leaderboard" class="leaderboard"></ol>
+          <h2>Профил</h2>
+          <div class="setting">
+            <label for="nickInput">Прякор</label>
+            <input id="nickInput" type="text" maxlength="20" autocomplete="nickname" spellcheck="false">
+          </div>
+          <div id="onlineBox" class="online-box"></div>
+          <h2>Статистика</h2>
+          <dl id="statsList" class="rows"></dl>
         </div>
 
         <div id="tab-settings" class="tab" role="tabpanel">
@@ -88,12 +118,19 @@
               <button data-v="low">Ниско</button><button data-v="medium">Средно</button><button data-v="high">Високо</button>
             </div>
           </div>
-          <p class="setting-note">„Ниско“ изключва сенките и блясъка на светлините. Ползвай го на по-слаби компютри и телефони.</p>
+          <p class="setting-note">„Ниско“ изключва сенките и блясъка на светлините. За служебния лаптоп.</p>
           <h2>Звук</h2>
           <div class="setting">
-            <label for="setVolume">Сила</label>
+            <label for="setVolume">Двигател и ефекти</label>
             <input id="setVolume" type="range" min="0" max="1" step="0.05">
           </div>
+          <div class="setting">
+            <label for="setRadioVol">Радио</label>
+            <input id="setRadioVol" type="range" min="0" max="1" step="0.05">
+          </div>
+          <h2>Радио</h2>
+          <div id="stations" class="stations"></div>
+          <p class="setting-note">Истинските радиа, през публичните им интернет потоци. Без интернет не свирят.</p>
           <h2>Камера</h2>
           <div class="setting">
             <span>Изглед</span>
@@ -103,11 +140,14 @@
           </div>
           <h2>Управление</h2>
           <dl class="keys">
-            <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Смяна на лентата</dd>
+            <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Смяна на лентата (без мигач, естествено)</dd>
             <dt><kbd>↑</kbd></dt><dd>Газ</dd>
             <dt><kbd>↓</kbd></dt><dd>Спирачка</dd>
             <dt><kbd>Space</kbd></dt><dd>Нитро</dd>
-            <dt><kbd>H</kbd></dt><dd>Клаксон: колата отпред се отбива</dd>
+            <dt><kbd>F</kbd></dt><dd>Мигни с дългите: колата отпред се маха</dd>
+            <dt><kbd>H</kbd></dt><dd>Клаксон (при полицейската кола: сирена)</dd>
+            <dt><kbd>Q</kbd></dt><dd>Аварийки: „мерси“ след изпреварване</dd>
+            <dt><kbd>N</kbd></dt><dd>Следващо радио</dd>
             <dt><kbd>C</kbd></dt><dd>Смяна на камерата</dd>
             <dt><kbd>P</kbd></dt><dd>Пауза</dd>
             <dt><kbd>M</kbd></dt><dd>Без звук</dd>
@@ -115,12 +155,14 @@
           <h2>Автори</h2>
           <ul id="credits" class="credits">
             <li>Небе, асфалт, пясък, бетон и скали: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0)</li>
+            <li>Каталог на радиата: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">Radio Browser</a></li>
             <li>3D библиотека: <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT)</li>
           </ul>
           <h2>Прогрес</h2>
           <button id="resetBtn" class="btn danger">Изтрий прогреса</button>
         </div>
       </div>
+      <div id="toast" class="toast" role="status"></div>
     </section>
 
     <!-- HUD -->
@@ -132,11 +174,19 @@
       <div class="hud-tc">
         <div id="timer" class="timer"></div>
         <div id="dist" class="dist"></div>
-        <div id="laneBonus" class="lane-bonus">Насрещно платно · точки ×2</div>
+        <div id="laneBonus" class="lane-bonus">Насрещно · точки ×2</div>
+        <div id="copBox" class="meter-box"><span id="copText"></span><div class="mbar"><i id="copFill"></i></div></div>
+        <div id="bombBox" class="meter-box"><span id="bombText"></span><div class="mbar"><i id="bombFill"></i></div></div>
       </div>
       <div class="hud-tr">
+        <button id="btnFlash" class="icon-btn touch-only" aria-label="Мигни с дългите">
+          <svg viewBox="0 0 24 24"><path d="M10 6c-4 0-6 3-6 6s2 6 6 6V6z"/><path d="M14 8h7M14 12h7M14 16h7"/></svg>
+        </button>
         <button id="btnHorn" class="icon-btn touch-only" aria-label="Клаксон">
           <svg viewBox="0 0 24 24"><path d="M3 10v4h3l5 4V6L6 10H3z"/><path d="M15 9l4-2M15 12h5M15 15l4 2"/></svg>
+        </button>
+        <button id="btnRadio" class="icon-btn" aria-label="Следващо радио (N)" title="Радио (N)">
+          <svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8l10-4"/><circle cx="16" cy="14" r="2.5"/><path d="M6 12h5M6 15h5"/></svg>
         </button>
         <button id="btnCam" class="icon-btn" aria-label="Смени камерата (C)" title="Камера (C)">
           <svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="1.5"/><path d="M16 11l5-3v8l-5-3"/></svg>
@@ -145,6 +195,7 @@
           <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
         </button>
       </div>
+      <div id="radioLabel" class="radio-label"></div>
       <div id="popups"></div>
       <div id="countdown"></div>
       <div class="cluster">
@@ -155,7 +206,7 @@
           <span id="gearNum" class="gear">1</span>
         </div>
         <div class="nitro">
-          <span>N₂O</span>
+          <span id="nitroLabel">N₂O</span>
           <div class="nbar"><i id="nitroFill"></i></div>
         </div>
       </div>
@@ -165,6 +216,7 @@
     <section id="pause" class="screen dim">
       <div class="card">
         <h2>Пауза</h2>
+        <p class="pause-tag">Отиде за кафе и цигари.</p>
         <div class="btn-col">
           <button id="resumeBtn" class="btn primary"><span>Продължи</span><kbd>P</kbd></button>
           <button id="restartBtn" class="btn"><span>Отначало</span><kbd>R</kbd></button>
@@ -181,13 +233,16 @@
           <span id="overScore">0</span>
           <span id="overRecord" class="record">Нов рекорд</span>
         </div>
+        <p id="overTag" class="over-tag"></p>
         <dl class="rows">
           <dt>Разстояние</dt><dd id="statDist">0</dd>
           <dt>Максимална скорост</dt><dd id="statSpeed">0</dd>
           <dt>Минавания на косъм</dt><dd id="statNear">0</dd>
           <dt>Рекорд</dt><dd id="overBest">0</dd>
-          <dt class="earned">Спечелени</dt><dd id="statCash" class="earned">0 €</dd>
+          <dt id="fineLabel">Ремонт на джанти</dt><dd id="statFine">0 €</dd>
+          <dt class="earned">Изкарани кинти</dt><dd id="statCash" class="earned">0 €</dd>
         </dl>
+        <div id="overMissions" class="over-missions"></div>
         <div class="btn-col">
           <button id="againBtn" class="btn primary"><span>Още веднъж</span><kbd>Enter</kbd></button>
           <button id="overGarageBtn" class="btn"><span>Гараж</span></button>
@@ -199,7 +254,7 @@
     <dialog id="confirmReset" class="confirm">
       <form method="dialog">
         <h2>Изтриване на прогреса</h2>
-        <p>Губиш колите, подобренията, парите и рекордите. Това не може да се върне.</p>
+        <p>Губиш колите, подобренията, кинтите и рекордите. Като развод, само че с коли. Не може да се върне.</p>
         <div class="btn-row">
           <button value="cancel" class="btn">Откажи</button>
           <button value="ok" class="btn danger">Изтрий</button>

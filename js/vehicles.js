@@ -18,11 +18,17 @@ export const SPECS = {
   pickup: { L: 5.3, W: 1.95, r: 0.4, xf: 1.75, xr: -1.6, c: 0.45, hn: 1.05, hb: 1.2, hr: 1.86, hd: 1.24, xw: 1.25, xrf: 0.66, xrr: -0.48, xrw: -0.58, bp: 0.08, tumble: 0.1, bed: true },
   muscle: { L: 4.85, W: 1.92, r: 0.36, xf: 1.6, xr: -1.42, c: 0.3, hn: 0.82, hb: 0.92, hr: 1.32, hd: 0.98, xw: 0.45, xrf: -0.3, xrr: -0.95, xrw: -1.95, bp: null, tumble: 0.17, exhaust: true, round: true },
   sport:  { L: 4.5, W: 1.88, r: 0.35, xf: 1.38, xr: -1.3, c: 0.27, hn: 0.66, hb: 0.84, hr: 1.25, hd: 0.9, xw: 0.72, xrf: 0.0, xrr: -0.62, xrw: -1.98, bp: null, tumble: 0.22, exhaust: true, wing: true, round: true },
+  lada:   { L: 4.15, W: 1.62, r: 0.3, xf: 1.3, xr: -1.15, c: 0.32, hn: 0.8, hb: 0.94, hr: 1.42, hd: 0.98, xw: 0.92, xrf: 0.38, xrr: -0.92, xrw: -1.42, bp: -0.22, tumble: 0.05, round: true, steel: true },
+  exec:   { L: 4.95, W: 1.88, r: 0.35, xf: 1.58, xr: -1.5, c: 0.33, hn: 0.78, hb: 0.97, hr: 1.46, hd: 1.04, xw: 1.05, xrf: 0.3, xrr: -1.05, xrw: -1.78, bp: -0.32, tumble: 0.15, chromeTrim: true },
+  ev:     { L: 4.95, W: 1.96, r: 0.36, xf: 1.5, xr: -1.45, c: 0.3, hn: 0.72, hb: 0.9, hr: 1.43, hd: 0.98, xw: 1.22, xrf: 0.25, xrr: -1.0, xrw: -2.18, bp: -0.3, tumble: 0.16, noGrille: true, slimLights: true },
+  gt:     { L: 4.75, W: 1.92, r: 0.36, xf: 1.52, xr: -1.35, c: 0.3, hn: 0.74, hb: 0.9, hr: 1.36, hd: 1.0, xw: 0.85, xrf: 0.05, xrr: -0.95, xrw: -1.72, bp: null, tumble: 0.18, exhaust: true, quad: true },
+  hyper:  { L: 4.6, W: 2.04, r: 0.37, xf: 1.45, xr: -1.42, c: 0.25, hn: 0.55, hb: 0.74, hr: 1.18, hd: 0.98, xw: 1.08, xrf: 0.1, xrr: -0.72, xrw: -1.98, bp: null, tumble: 0.24, exhaust: true, wing: true, slimLights: true },
   super:  { L: 4.55, W: 1.98, r: 0.36, xf: 1.45, xr: -1.35, c: 0.26, hn: 0.5, hb: 0.7, hr: 1.12, hd: 0.92, xw: 1.1, xrf: 0.22, xrr: -0.6, xrw: -1.92, bp: null, tumble: 0.22, exhaust: true },
 };
 
 // Размери за колизия и видове за трафика
 const BOX_TYPES = {
+  tractor: { L: 3.9, W: 2.1, r: 0.45 },
   truck: { L: 7.6, W: 2.45, r: 0.5 },
   semi: { L: 13.6, W: 2.5, r: 0.5 },
   bus: { L: 11.6, W: 2.5, r: 0.5 },
@@ -274,12 +280,15 @@ function profileCar(type) {
       // кръгли фарове с хромиран пръстен
       P.head.push(new THREE.CylinderGeometry(0.105, 0.105, 0.06, 20).rotateX(Math.PI / 2).translate(sx * hw * 0.64, hy + 0.01, fz - 0.005));
       P.chrome.push(new THREE.TorusGeometry(0.11, 0.014, 6, 24).translate(sx * hw * 0.64, hy + 0.01, fz - 0.03));
+    } else if (s.slimLights) {
+      P.head.push(box(hw * 0.5, 0.045, 0.06, sx * hw * 0.58, hy + 0.02, fz));
     } else {
       P.head.push(box(hw * 0.46, 0.1, 0.06, sx * hw * 0.56, hy, fz));
       P.trim.push(box(hw * 0.5, 0.025, 0.065, sx * hw * 0.56, hy - 0.065, fz));
     }
   }
-  P.trim.push(box(hw * (s.round ? 0.5 : 0.6), 0.13, 0.06, 0, hy - 0.08, fz + 0.005));
+  if (!s.noGrille) P.trim.push(box(hw * (s.round ? 0.5 : 0.6), 0.13, 0.06, 0, hy - 0.08, fz + 0.005));
+  if (s.chromeTrim) P.chrome.push(box(hw * 0.62, 0.02, 0.07, 0, hy - 0.01, fz + 0.002));
   // калници: тъмна вътрешност зад гумите (иначе през арката се вижда цвета на колата)
   for (const ax of [s.xf, s.xr]) P.trim.push(new THREE.CylinderGeometry(s.r + 0.075, s.r + 0.075, s.W - 0.5, 22).rotateZ(Math.PI / 2).translate(0, s.r, -ax));
   // фуги на вратите и дръжки
@@ -317,13 +326,11 @@ function profileCar(type) {
   if (s.bed) P.bed.push(box(s.W * 0.8, 0.02, L2 + xrw - 0.3, 0, s.hd + 0.01, (L2 - xrw) / 2 + 0.05));
   if (s.exhaust) {
     for (const sx of [-1, 1]) {
-      const g = new THREE.CylinderGeometry(0.045, 0.045, 0.14, 10).rotateX(Math.PI / 2).translate(sx * hw * 0.45, s.c + 0.12, rz + 0.02);
-      P.chrome.push(g);
+      for (const dx of s.quad ? [-0.07, 0.07] : [0]) {
+        const g = new THREE.CylinderGeometry(0.045, 0.045, 0.14, 10).rotateX(Math.PI / 2).translate(sx * hw * 0.45 + dx, s.c + 0.12, rz + 0.02);
+        P.chrome.push(g);
+      }
     }
-  }
-  if (s.wing) {
-    P.trim.push(box(s.W * 0.86, 0.04, 0.3, 0, s.hd + 0.16, L2 - 0.25));
-    for (const sx of [-1, 1]) P.trim.push(box(0.05, 0.16, 0.08, sx * 0.5, s.hd + 0.07, L2 - 0.25));
   }
 
   const out = assemble(P);
@@ -349,7 +356,33 @@ function boxVehicle(type) {
   const out = { L: b.L, W, r: b.r, wheels: [], roofY: 3 };
   const wheelsAt = (zs) => zs.forEach((z, i) => [-1, 1].forEach((sx) => out.wheels.push({ x: sx * (hw - 0.22), z, front: i === 0 })));
 
-  if (type === 'bus') {
+  if (type === 'tractor') {
+    // трактор: големи задни гуми, кабина и калници
+    P.paint.push(box(1.0, 0.85, 1.6, 0, 1.05, -0.95));
+    P.paint.push(box(1.7, 0.18, 1.2, 0, 1.45, 0.75));
+    P.trim.push(box(1.2, 0.08, 1.25, 0, 2.6, 0.75));
+    for (const sx of [-1, 1]) {
+      P.trim.push(box(0.05, 1.15, 0.05, sx * 0.58, 2.0, 0.17));
+      P.trim.push(box(0.05, 1.15, 0.05, sx * 0.58, 2.0, 1.33));
+      P.paint.push(box(0.5, 0.06, 1.7, sx * 0.85, 1.62, 0.9));
+    }
+    P.glass.push(box(1.12, 1.0, 1.18, 0, 2.05, 0.75));
+    P.trim.push(box(0.12, 0.7, 0.12, 0.3, 2.0, -1.5));
+    P.trim.push(box(0.9, 0.4, 0.4, 0, 0.55, 1.75));
+    for (const sx of [-1, 1]) {
+      P.head.push(box(0.16, 0.12, 0.05, sx * 0.35, 1.1, -1.78));
+      P.tail.push(box(0.12, 0.12, 0.05, sx * 0.8, 1.5, 1.52));
+    }
+    P.blinkL.push(box(0.1, 0.1, 0.05, -0.95, 1.5, 1.52));
+    P.blinkR.push(box(0.1, 0.1, 0.05, 0.95, 1.5, 1.52));
+    P.plate.push(box(0.4, 0.09, 0.02, 0, 0.85, 1.97));
+    out.L = 3.9;
+    out.roofY = 2.65;
+    for (const sx of [-1, 1]) {
+      out.wheels.push({ x: sx * 0.72, z: -1.15, front: true, r: 0.45, style: 'steel', rimColor: 'white' });
+      out.wheels.push({ x: sx * 0.95, z: 0.9, front: false, r: 0.78, style: 'steel', rimColor: 'white' });
+    }
+  } else if (type === 'bus') {
     const L2 = b.L / 2;
     P.paint.push(box(W, 2.55, b.L, 0, 1.75, 0));
     P.paint2.push(box(W + 0.01, 0.35, b.L * 0.98, 0, 0.75, 0));
@@ -408,26 +441,117 @@ function boxVehicle(type) {
   return out;
 }
 
+/* ---------- Тунинг: джанти, стъкла, спойлер, ивици ---------- */
+const RIM_COLORS = { silver: 0xd6d9de, black: 0x1b1c1f, gold: 0xc9a24a, bronze: 0x8a5a2b, white: 0xeeeeea };
+const rimMats = {};
+function rimMaterial(key = 'silver') {
+  return (rimMats[key] ||= new THREE.MeshStandardMaterial({ color: RIM_COLORS[key] ?? RIM_COLORS.silver, metalness: key === 'black' || key === 'white' ? 0.5 : 1, roughness: key === 'black' ? 0.4 : 0.22 }));
+}
+const glassMats = {};
+function glassMaterial(tint = 'dark') {
+  if (tint === 'dark') return mats().glass;
+  return (glassMats[tint] ||= new THREE.MeshPhysicalMaterial(
+    tint === 'light'
+      ? { color: 0x31424c, roughness: 0.03, metalness: 0.25, clearcoat: 1, side: THREE.DoubleSide, envMapIntensity: 1.5 }
+      : { color: 0x020203, roughness: 0.02, metalness: 0.7, clearcoat: 1, side: THREE.DoubleSide, envMapIntensity: 1.2 }
+  ));
+}
+
+function wheelGeometry(d, style, r = d.r) {
+  const key = `${style}:${r}`;
+  if (d.wheelGeos[key]) return d.wheelGeos[key];
+  const tp = [[r * 0.64, -0.125], [r * 0.9, -0.13], [r * 0.985, -0.1], [r, -0.06], [r, 0.06], [r * 0.985, 0.1], [r * 0.9, 0.13], [r * 0.64, 0.125]];
+  const tire = clean(new THREE.LatheGeometry(tp.map((p) => new THREE.Vector2(p[0], p[1])), 30).rotateZ(Math.PI / 2));
+  const disc = new THREE.CylinderGeometry(r * 0.64, r * 0.64, 0.27, 20).rotateZ(Math.PI / 2);
+  const parts = [];
+  for (const sx of [-1, 1]) {
+    const fx = sx * 0.137;
+    const face = (g) => parts.push(g.rotateZ(sx * Math.PI / 2 * 0).translate(fx, 0, 0));
+    if (style === 'steel') {
+      face(new THREE.CylinderGeometry(r * 0.6, r * 0.62, 0.02, 28).rotateZ(Math.PI / 2));
+      face(new THREE.TorusGeometry(r * 0.45, 0.012, 6, 28).rotateY(Math.PI / 2));
+      continue;
+    }
+    face(new THREE.TorusGeometry(r * 0.63, 0.022, 6, 28).rotateY(Math.PI / 2));
+    const cfg = { five: [5, 0.075, 0], multi: [10, 0.035, 0], mesh: [16, 0.026, 0.45], turbine: [12, 0.06, 0.7] }[style] || [5, 0.075, 0];
+    const [n, w, twist] = cfg;
+    for (let i = 0; i < n; i++) {
+      const g = new THREE.BoxGeometry(0.02, r * 0.52, w).rotateY(twist).translate(0, r * 0.36, 0);
+      if (style === 'mesh') g.rotateX((i % 2 ? 0.3 : -0.3));
+      face(g.rotateX((i / n) * Math.PI * 2));
+    }
+    face(new THREE.CylinderGeometry(r * 0.13, r * 0.13, 0.025, 12).rotateZ(Math.PI / 2));
+  }
+  return (d.wheelGeos[key] = mergeGeometries([tire, clean(disc), mergeGeometries(parts.map(clean))], true));
+}
+
+const hatchback = (s) => Math.max(s.xrw, -s.L / 2 + 0.16) <= -s.L / 2 + 0.3;
+const extraCache = {};
+function spoilerGeometry(type, kind) {
+  const key = `${type}:spoiler:${kind}`;
+  if (extraCache[key]) return extraCache[key];
+  const s = SPECS[type];
+  const L2 = s.L / 2;
+  const parts = [];
+  if (hatchback(s)) {
+    // спойлер на покрива при хечбек, комби и джип
+    const z = -s.xrr + 0.08, y = s.hr + 0.02;
+    if (kind === 'lip') parts.push(box(s.W * 0.78, 0.03, 0.2, 0, y, z));
+    else {
+      parts.push(box(s.W * 0.84, 0.04, 0.32, 0, y + 0.12, z));
+      for (const sx of [-1, 1]) parts.push(box(0.05, 0.12, 0.08, sx * 0.45, y + 0.06, z));
+    }
+  } else if (kind === 'lip') {
+    parts.push(box(s.W * 0.76, 0.035, 0.14, 0, s.hd + 0.06, L2 - 0.1));
+  } else {
+    const big = type === 'hyper' ? 1.15 : 1;
+    parts.push(box(s.W * 0.88 * big, 0.045, 0.32 * big, 0, s.hd + 0.2 * big, L2 - 0.24));
+    for (const sx of [-1, 1]) {
+      parts.push(box(0.05, 0.2 * big, 0.08, sx * 0.5, s.hd + 0.1 * big, L2 - 0.24));
+      parts.push(box(0.03, 0.12, 0.34 * big, sx * s.W * 0.44 * big, s.hd + 0.22 * big, L2 - 0.24));
+    }
+  }
+  return (extraCache[key] = mergeGeometries(parts.map(clean)));
+}
+
+// Ивиците следват горния контур: капак, покрив и заден капак (без стъклата)
+function stripesGeometry(type, kind) {
+  const key = `${type}:stripes:${kind}`;
+  if (extraCache[key]) return extraCache[key];
+  const s = SPECS[type];
+  const L2 = s.L / 2;
+  const quad = (a, c, b, n) => Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n;
+    return [(1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1]];
+  });
+  const paths = [
+    quad([L2 - 0.16, s.hn + 0.02], [(L2 + s.xw) / 2, (s.hn + s.hb) / 2 + 0.05], [s.xw, s.hb], 6),
+    quad([s.xrf, s.hr], [(s.xrf + s.xrr) / 2, s.hr + 0.035], [s.xrr, s.hr], 5),
+  ];
+  const xrw = Math.max(s.xrw, -L2 + 0.16);
+  if (xrw > -L2 + 0.3) paths.push([[xrw, s.hd], [-L2 + 0.14, s.hd - 0.02]]);
+  const lanes = kind === 'single' ? [[0, 0.34]] : [[-0.17, 0.2], [0.17, 0.2]];
+  const parts = [];
+  for (const path of paths) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const [x0, y0] = path[i], [x1, y1] = path[i + 1];
+      const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+      const nx = dy / len, ny = -dx / len;
+      const off = 0.058;
+      const cx = (x0 + x1) / 2 + nx * off, cy = (y0 + y1) / 2 + ny * off;
+      for (const [lx, w] of lanes) parts.push(new THREE.BoxGeometry(w, 0.006, len + 0.01).rotateX(Math.atan2(-dy, -dx)).translate(lx, cy, -cx));
+    }
+  }
+  return (extraCache[key] = mergeGeometries(parts.map(clean)));
+}
+
 const defCache = {};
 function vehicleDef(type) {
   if (defCache[type]) return defCache[type];
   const d = BOX_TYPES[type] ? boxVehicle(type) : profileCar(type);
-  const r = d.r;
-  // гума със заоблен профил
-  const tp = [[r * 0.64, -0.125], [r * 0.9, -0.13], [r * 0.985, -0.1], [r, -0.06], [r, 0.06], [r * 0.985, 0.1], [r * 0.9, 0.13], [r * 0.64, 0.125]];
-  const tire = new THREE.LatheGeometry(tp.map((p) => new THREE.Vector2(p[0], p[1])), 30).rotateZ(Math.PI / 2);
-  const disc = new THREE.CylinderGeometry(r * 0.64, r * 0.64, 0.27, 20).rotateZ(Math.PI / 2);
-  const spokes = [];
-  for (const sx of [-1, 1]) {
-    const ring = new THREE.TorusGeometry(r * 0.63, 0.022, 6, 28).rotateY(Math.PI / 2).translate(sx * 0.136, 0, 0);
-    spokes.push(ring);
-    for (let i = 0; i < 5; i++) {
-      const sp = new THREE.BoxGeometry(0.02, r * 1.2, 0.055).rotateX((i / 5) * Math.PI * 2).translate(sx * 0.138, 0, 0);
-      spokes.push(sp);
-    }
-    spokes.push(new THREE.CylinderGeometry(r * 0.14, r * 0.14, 0.02, 10).rotateZ(Math.PI / 2).translate(sx * 0.138, 0, 0));
-  }
-  d.wheelGeo = mergeGeometries([clean(tire), clean(disc), mergeGeometries(spokes.map(clean))], true);
+  d.wheelGeos = {};
+  // старите коли са с тасове
+  if (SPECS[type]?.steel) for (const w of d.wheels) w.style = 'steel';
   d.shadowGeo = new THREE.PlaneGeometry(d.W + 0.8, d.L + 1.0).rotateX(-Math.PI / 2);
   return (defCache[type] = d);
 }
@@ -456,16 +580,32 @@ export function createVehicle(type, color, opts = {}) {
     wheelR: d.r,
     def: d,
   };
-  const table = { paint: v.paint, paint2: v.paint2, trim: m.trim, glass: m.glass, chrome: m.chrome, head: m.head, tail: v.tailMat, plate: v.plateMat, blinkL: v.blinkL, blinkR: v.blinkR, cargo: m.cargo, bed: m.bed };
+  const t = opts.tuning || {};
+  const table = { paint: v.paint, paint2: v.paint2, trim: m.trim, glass: glassMaterial(t.tint), chrome: m.chrome, head: m.head, tail: v.tailMat, plate: v.plateMat, blinkL: v.blinkL, blinkR: v.blinkR, cargo: m.cargo, bed: m.bed };
   const body = new THREE.Mesh(d.geo, d.slots.map((s) => table[s]));
   body.castShadow = true;
   v.body.add(body);
   v.group.add(v.body);
 
+  if (SPECS[type]) {
+    const spoiler = !t.spoiler || t.spoiler === 'auto' ? (SPECS[type].wing ? 'wing' : 'none') : t.spoiler;
+    if (spoiler !== 'none') {
+      const sp = new THREE.Mesh(spoilerGeometry(type, spoiler), m.trim);
+      sp.castShadow = true;
+      v.body.add(sp);
+    }
+    const stripes = t.stripes && t.stripes !== 'none' ? t.stripes : opts.police ? 'single' : null;
+    if (stripes) {
+      const lum = new THREE.Color(color).getHSL({}).l;
+      v.stripeMat = new THREE.MeshPhysicalMaterial({ color: opts.police ? 0x1a3c8c : lum > 0.6 ? 0x16171a : 0xf1f1ed, roughness: 0.35, clearcoat: 1 });
+      v.body.add(new THREE.Mesh(stripesGeometry(type, stripes), v.stripeMat));
+    }
+  }
+
   for (const w of d.wheels) {
     const pivot = new THREE.Group();
-    pivot.position.set(w.x, d.r, w.z);
-    const spin = new THREE.Mesh(d.wheelGeo, [m.rubber, m.rimDark, m.chrome]);
+    pivot.position.set(w.x, w.r || d.r, w.z);
+    const spin = new THREE.Mesh(wheelGeometry(d, w.style || t.rim || 'five', w.r || d.r), [m.rubber, m.rimDark, rimMaterial(w.rimColor || t.rimColor)]);
     spin.castShadow = true;
     pivot.add(spin);
     v.group.add(pivot);

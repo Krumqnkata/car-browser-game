@@ -1,4 +1,4 @@
-// Каталози: коли на играча, карти, режими, бои.
+// Каталози: коли на играча, тунинг, карти, режими, бои.
 
 export const PAINTS = [
   { name: 'Бяло', hex: '#e9e9e6' },
@@ -13,30 +13,46 @@ export const PAINTS = [
   { name: 'Оранжево', hex: '#d9561b' },
   { name: 'Бордо', hex: '#5c1420' },
   { name: 'Пясъчно', hex: '#bba98a' },
+  { name: 'Лилаво', hex: '#4b2a6b' },
+  { name: 'Мента', hex: '#7fb8a4' },
 ];
 
 // vmax в м/с, accel в м/с², grip е множител на страничната скорост, nitro е капацитет в секунди.
 // Марките са измислени, както в GTA: формата напомня позната кола, но името и емблемите не са истински.
 export const CARS = [
-  { id: 'hatch', brand: 'Волтен', name: 'Волтен Компакт GTI', type: 'hatch', price: 0, vmax: 54, accel: 8.5, grip: 1.05, brake: 30, nitro: 3.0, paint: 6,
-    note: 'Германски хечбек за всеки ден. Спокоен, но завива добре.' },
-  { id: 'sedan', brand: 'Баумер', name: 'Баумер 330i', type: 'sedan', price: 2500, vmax: 60, accel: 10, grip: 1.0, brake: 32, nitro: 3.2, paint: 2,
-    note: 'Баварски седан със задно предаване и турбо.' },
-  { id: 'pickup', brand: 'Тойода', name: 'Тойода Хаулер V6', type: 'pickup', price: 4000, vmax: 57, accel: 10.5, grip: 0.88, brake: 30, nitro: 4.2, paint: 11,
-    note: 'Неубиваем пикап. Тежък в завоите, но с голям резервоар за нитро.' },
-  { id: 'muscle', brand: 'Мустар', name: 'Мустар GT V8', type: 'muscle', price: 7000, vmax: 67, accel: 12.5, grip: 0.9, brake: 31, nitro: 3.5, paint: 9,
-    note: 'Американски фастбек с V8. Много мощност, малко сцепление.' },
-  { id: 'coupe', brand: 'Пфайл', name: 'Пфайл 9R Карера', type: 'sport', price: 11000, vmax: 72, accel: 14, grip: 1.12, brake: 36, nitro: 3.6, paint: 4,
-    note: 'Двигател отзад, кръгли фарове и задно крило.' },
-  { id: 'super', brand: 'Ламбрусо', name: 'Ламбрусо Торо V12', type: 'super', price: 20000, vmax: 84, accel: 17, grip: 1.2, brake: 40, nitro: 4.0, paint: 8,
-    note: 'Италиански клин с V12 зад гърба ти. Най-бързата кола в гаража.' },
+  { id: 'hatch', name: 'Волтен Голфър 1.9 ТДИ', type: 'hatch', price: 0, vmax: 54, accel: 8.5, grip: 1.05, brake: 30, nitro: 3.0, paint: 6,
+    note: 'Внос от Германия, 2003 г. Километрите са 180 000. Честно.' },
+  { id: 'wagon', name: 'Шкодар Октав Комби', type: 'wagon', price: 1500, vmax: 56, accel: 9, grip: 1.0, brake: 31, nitro: 3.2, paint: 1,
+    note: 'Таксита, фирмени коли и бащи. Побира цяла вила и половин зеленчукова борса.' },
+  { id: 'sedan', name: 'Баумер 330д', type: 'sedan', price: 2500, vmax: 60, accel: 10, grip: 1.0, brake: 32, nitro: 3.2, paint: 3,
+    note: 'Тъмни стъкла, задно предаване, дизел. Първата любов на всеки джигит.' },
+  { id: 'suv', name: 'Тойода Ланд Рейнджър', type: 'suv', price: 3500, vmax: 55, accel: 9.5, grip: 0.86, brake: 30, nitro: 4.5, paint: 3,
+    note: 'Създаден за паркиране на тротоара. По планините също става, на теория.' },
+  { id: 'pickup', name: 'Тойода Хаулер V6', type: 'pickup', price: 4000, vmax: 57, accel: 10.5, grip: 0.88, brake: 30, nitro: 4.2, paint: 11,
+    note: 'Кара дини от Кърджали до София. Неубиваем, но тежък в завоите.' },
+  { id: 'exec', name: 'Мерзен Е 350 CDI', type: 'exec', price: 6000, vmax: 64, accel: 11, grip: 1.0, brake: 34, nitro: 3.4, paint: 3,
+    note: 'Колата на бате Ивчо, който „работи в чужбина“. Не питай какво.' },
+  { id: 'muscle', name: 'Мустар GT V8', type: 'muscle', price: 7000, vmax: 67, accel: 12.5, grip: 0.9, brake: 31, nitro: 3.5, paint: 9,
+    note: 'Американска мечта от онлайн търг. Пие като бате Ивчо на сватба.' },
+  { id: 'police', name: 'Баумер 330 Полиция', type: 'sedan', police: true, price: 8000, vmax: 66, accel: 12, grip: 1.05, brake: 36, nitro: 3.5, paint: 0,
+    note: 'С буркани. Клаксонът е сирена и всички пред теб се отбиват. Мечтата.' },
+  { id: 'ev', name: 'Теслар Модел Е', type: 'ev', electric: true, price: 9500, vmax: 69, accel: 16, grip: 1.08, brake: 36, nitro: 3.0, paint: 0,
+    note: 'Зарежда се от контакта у баба. Най-рязкото ускорение, без звук.' },
+  { id: 'coupe', name: 'Пфайл 9R Карера', type: 'sport', price: 11000, vmax: 72, accel: 14, grip: 1.12, brake: 36, nitro: 3.6, paint: 4,
+    note: 'Двигателят е отзад, а лизингът е пред теб.' },
+  { id: 'gt', name: 'Баумер М Купе', type: 'gt', price: 13000, vmax: 74, accel: 14.5, grip: 1.1, brake: 37, nitro: 3.8, paint: 13,
+    note: 'Шестица в редица и нов комплект гуми всеки месец.' },
+  { id: 'super', name: 'Ламбрусо Торо V12', type: 'super', price: 20000, vmax: 84, accel: 17, grip: 1.2, brake: 40, nitro: 4.0, paint: 8,
+    note: 'Италиански клин с V12. Смяната на масло струва колкото апартамент.' },
+  { id: 'hyper', name: 'Бугари W16 Широко', type: 'hyper', price: 35000, vmax: 95, accel: 19, grip: 1.22, brake: 44, nitro: 4.5, paint: 5,
+    note: 'Над 340 км/ч. За данъчните е „служебен автомобил“.' },
 ];
 
 export const UPGRADES = [
-  { id: 'engine', name: 'Двигател', hint: 'Максимална скорост и ускорение' },
-  { id: 'grip', name: 'Окачване', hint: 'По-бърза смяна на лентите' },
-  { id: 'brake', name: 'Спирачки', hint: 'По-силно спиране' },
-  { id: 'nitro', name: 'Нитро', hint: 'По-голям резервоар' },
+  { id: 'engine', name: 'Чип тунинг', hint: 'Повече коне. Гаранцията отпада, но коя гаранция.' },
+  { id: 'grip', name: 'Спортно окачване', hint: 'По-бърза смяна на лентите. Гърбът ти ще го усети.' },
+  { id: 'brake', name: 'Спирачки', hint: 'Иначе спираш с телефона на ухото.' },
+  { id: 'nitro', name: 'Нитро', hint: 'По-голяма бутилка. Монтирано по клип в YouTube.' },
 ];
 export const MAX_LEVEL = 5;
 
@@ -53,17 +69,29 @@ export function carStats(car, up = {}) {
   };
 }
 
+// Визуален тунинг: безплатен, само за купени коли
+export const TUNING = {
+  rim: { name: 'Джанти', options: [['five', '5 спици'], ['multi', 'Много спици'], ['mesh', 'Мрежа'], ['turbine', 'Турбина'], ['steel', 'Тасове']] },
+  rimColor: { name: 'Цвят на джантите', options: [['silver', 'Сребро', '#d6d9de'], ['black', 'Черно', '#1b1c1f'], ['gold', 'Злато', '#c9a24a'], ['bronze', 'Бронз', '#8a5a2b'], ['white', 'Бяло', '#eeeeea']] },
+  tint: { name: 'Стъкла', options: [['light', 'Фабрични'], ['dark', 'Тъмни'], ['limo', 'Като на бате']] },
+  spoiler: { name: 'Спойлер', options: [['auto', 'Фабричен'], ['none', 'Без'], ['lip', 'Нисък'], ['wing', 'Крило']] },
+  stripes: { name: 'Ивици', options: [['none', 'Без'], ['racing', 'Двойни'], ['single', 'Една']] },
+};
+export const DEFAULT_TUNING = { rim: 'five', rimColor: 'silver', tint: 'dark', spoiler: 'auto', stripes: 'none' };
+
 export const MAPS = [
-  { id: 'tracia', name: 'Тракия', route: 'А1', time: 'Утро', note: 'Поля, села и тополи покрай магистралата.' },
-  { id: 'coast', name: 'Черно море', route: 'А5', time: 'Обед', note: 'Крайбрежен път между морето и хълмовете.' },
-  { id: 'rila', name: 'Рила', route: '82', time: 'Сняг', note: 'Планински проход, ниска видимост и сняг.' },
-  { id: 'desert', name: 'Пустинята', route: '95', time: 'Залез', note: 'Права отсечка през червени скали и кактуси.' },
-  { id: 'city', name: 'Нощен град', route: 'О', time: 'Нощ, дъжд', note: 'Мокър асфалт, улични лампи и плътен трафик.' },
+  { id: 'tracia', name: 'Тракия', route: 'А1', time: 'Утро', note: 'Магистралата, която се ремонтира от 1973 г.' },
+  { id: 'coast', name: 'Черно море', route: 'А5', time: 'Обед', note: 'Към морето в петък след работа. Целият град е тук.' },
+  { id: 'rila', name: 'Рила', route: '82', time: 'Сняг', note: 'Боровец с летни гуми. Какво толкова.', fixedWeather: true },
+  { id: 'desert', name: 'Пустинята', route: '95', time: 'Залез', note: 'Пътят за Гърция, ако Гърция беше Аризона.' },
+  { id: 'city', name: 'София', route: 'О', time: 'Събота вечер', note: 'Излизане с батковците. Всички карат като теб.' },
 ];
 
 export const MODES = [
-  { id: 'endless', name: 'Безкраен', note: 'Еднопосочна магистрала. Караш, докато не се удариш.' },
-  { id: 'twoway', name: 'Насрещно', note: 'Двупосочен път. В насрещното платно точките са двойни.' },
-  { id: 'time', name: 'Срещу времето', note: 'Стигни до контролната точка, преди времето да свърши.' },
-  { id: 'free', name: 'Свободно', note: 'Рядък трафик и без край. Ударите само те забавят.' },
+  { id: 'endless', name: 'Карай нормално', note: 'Нормално каране по български: бързо и с една ръка. Удариш ли се, край.' },
+  { id: 'twoway', name: 'Изпреварване в завой', note: 'Двупосочен път. В насрещното точките са двойни, защото „аз имам предимство“.' },
+  { id: 'police', name: 'КАТ те гони', note: 'Патрулката е зад теб. Не я оставяй да те застигне и я вкарай в трафика.' },
+  { id: 'bomb', name: 'Закъснявам за работа', note: 'Под минималната скорост шефът те уволнява. А минимумът расте.' },
+  { id: 'time', name: 'Мачът почва', note: 'Стигни до кръчмата за първия съдийски сигнал. Всяка контролна точка дава време.' },
+  { id: 'free', name: 'Неделна разходка', note: 'Рядък трафик, без край. Ударите само те забавят. Баба е отзад.' },
 ];

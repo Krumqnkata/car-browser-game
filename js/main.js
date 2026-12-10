@@ -5,17 +5,22 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { World, SHOULDER } from './world.js';
-import { createVehicle, createModelVehicle, loadCarModel, disposeVehicle, spinWheels, setBrake, setNight } from './vehicles.js';
+import { createVehicle, createModelVehicle, loadCarModel, disposeVehicle, spinWheels, setBrake, setBlinkers, setNight } from './vehicles.js';
 import { Traffic } from './traffic.js';
 import { Sparks, SpeedLines } from './effects.js';
 import { GameAudio } from './audio.js';
-import { UI } from './ui.js';
-import { CARS, PAINTS, carStats, upgradeCost, MAX_LEVEL } from './data.js';
-import { loadProfile, saveProfile } from './profile.js';
+import { Radio } from './radio.js';
+import { UI, money } from './ui.js';
+import { CARS, PAINTS, MAPS, carStats, upgradeCost, MAX_LEVEL } from './data.js';
+import { loadProfile, saveProfile, mergeProfile, today } from './profile.js';
+import { ensureMissions, checkMissions, replaceDone } from './missions.js';
+import { online, initOnline, submitScore, topScores, saveCloud, loadCloud, signInGoogle, registerEmail, signInEmail, resetPassword, signOutUser, accountLabel } from './online.js';
+import * as J from './jokes.js';
 
-const profile = loadProfile();
+let profile = loadProfile();
+ensureMissions(profile);
 const input = { left: false, right: false, gas: false, brake: false, nitro: false };
-const S = profile.settings;
+const S = () => profile.settings;
 
 /* ---------- Рендериране ---------- */
 const canvas = document.getElementById('game');
@@ -61,7 +66,7 @@ const grade = new ShaderPass({
 composer.addPass(grade);
 
 function applyQuality() {
-  const q = S.quality;
+  const q = S().quality;
   renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1));
   renderer.shadowMap.enabled = q !== 'low';
   renderer.setSize(innerWidth, innerHeight);
@@ -75,8 +80,10 @@ const traffic = new Traffic(scene);
 const sparks = new Sparks(scene);
 const speedLines = new SpeedLines(scene);
 const audio = new GameAudio();
-audio.muted = !!S.muted;
-audio.vol = S.volume * 0.8;
+audio.muted = !!S().muted;
+audio.vol = S().volume * 0.8;
+const radio = new Radio();
+radio.setVolume(S().radio);
 
 let world = null;
 let player = null;
@@ -84,17 +91,19 @@ let car = CARS.find((c) => c.id === profile.car) || CARS[0];
 let stats = carStats(car, profile.upgrades[car.id]);
 let headlight = null;
 
-const P = { x: 1.75, vx: 0, speed: 18, nitro: 1, nitroOn: false, nitroFX: 0, spin: 0, spinV: 0, pitch: 0, roll: 0, halfW: 0.9, halfL: 2.2, scrape: 0, braking: false };
-const st = { score: 0, dist: 0, near: 0, topKmh: 0, combo: 0, comboT: 0, mult: 1, timeLeft: null, nextCp: 0, cpCount: 0 };
-
+const P = { x: 1.75, vx: 0, speed: 18, nitro: 1, nitroOn: false, nitroFX: 0, spin: 0, spinV: 0, pitch: 0, roll: 0, halfW: 0.9, halfL: 2.2, scrape: 0, braking: false, bump: 0 };
+const st = {};
 let state = 'loading';
 let pausedFrom = 'playing';
 let stateT = 0;
 let time = 0;
 let shake = 0;
 let countN = 0;
-let camMode = S.camera;
+let camMode = S().camera;
 let hornCd = 0;
+let flashT = 0;
+let hazardT = 0;
+let lastNearT = -10;
 let menuTab = 'play';
 let previewing = null;
 const camPos = new THREE.Vector3(6, 2.5, 6);
@@ -102,21 +111,37 @@ const camLook = new THREE.Vector3();
 const v1 = new THREE.Vector3();
 const v2 = new THREE.Vector3();
 
-const save = () => saveProfile(profile);
+let cloudTimer = 0;
+const save = () => {
+  saveProfile(profile);
+  // в облака записваме най-много веднъж на 5 секунди
+  if (online.ready) {
+    clearTimeout(cloudTimer);
+    cloudTimer = setTimeout(() => saveCloud(profile), 5000);
+  }
+};
 const paintOf = (c) => PAINTS[profile.paints[c.id] ?? c.paint].hex;
+const isRural = () => profile.map === 'tracia' || profile.map === 'desert';
+const trafficCfg = () => ({
+  twoWay: profile.mode === 'twoway',
+  density: profile.mode === 'free' ? 0.45 : profile.mode === 'police' ? 0.9 : 1,
+  city: profile.map === 'city',
+  rural: isRural(),
+});
 
 /* ---------- Свят и кола ---------- */
 async function buildWorld() {
   const prev = state;
   state = 'loading';
-  ui?.loading('Зареждане на маршрута');
+  ui?.loading();
   world?.dispose();
-  world = new World(scene, renderer, profile.map, { quality: S.quality, twoWay: profile.mode === 'twoway' });
+  const fixed = MAPS.find((m) => m.id === profile.map)?.fixedWeather;
+  world = new World(scene, renderer, profile.map, { quality: S().quality, twoWay: profile.mode === 'twoway', rain: !fixed && profile.weather === 'rain' });
   setNight(world.night);
   bloom.strength = world.night ? 0.5 : 0.18;
   bloom.threshold = world.night ? 1.2 : 6;
   traffic.reset();
-  traffic.configure({ twoWay: profile.mode === 'twoway', density: profile.mode === 'free' ? 0.45 : 1, city: profile.map === 'city' });
+  traffic.configure(trafficCfg());
   updateHeadlight();
   try {
     await world.ready;
@@ -145,7 +170,7 @@ async function buildPlayer(c, color) {
       v = createModelVehicle(prep, c.model, prep.paintable ? color : null);
     } else v = createVehicle('sport', color);
     ui.refreshGarage();
-  } else v = createVehicle(c.type, color);
+  } else v = createVehicle(c.type, color, { tuning: profile.tuning[c.id], police: c.police });
   if (player) {
     scene.remove(player.group);
     disposeVehicle(player);
@@ -160,10 +185,10 @@ async function buildPlayer(c, color) {
   t.position.set(0, 0, -32);
   headlight.target = t;
   player.group.add(headlight, t);
-  // пламъци от нитрото
+  // пламъци от нитрото (електрическата кола няма)
   player.flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.4, 3.5), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
   const fg = new THREE.ConeGeometry(0.07, 0.7, 10).rotateX(Math.PI / 2).translate(0, 0, 0.35);
-  player.flames = (player.def.exhaust.length ? player.def.exhaust : [[0, 0.3, player.halfL]]).map(([x, y, z]) => {
+  player.flames = c.electric ? [] : (player.def.exhaust.length ? player.def.exhaust : [[0, 0.3, player.halfL]]).map(([x, y, z]) => {
     const f = new THREE.Mesh(fg, player.flameMat);
     f.position.set(x, y, z);
     player.body.add(f);
@@ -174,25 +199,63 @@ async function buildPlayer(c, color) {
 }
 
 function updateHeadlight() {
-  if (headlight && world) headlight.intensity = world.night || world.theme.lights ? 70 : 0;
+  if (headlight && world) headlight.intensity = (world.night || world.theme.lights || world.theme.rainy ? 70 : 0) + (flashT > 0 ? 160 : 0);
 }
 
 /* ---------- Действия от интерфейса ---------- */
 const app = {
-  profile,
+  get profile() {
+    return profile;
+  },
   input,
+  get onlineEnabled() {
+    return online.ready;
+  },
+  onlineStatus: () => ({ enabled: online.enabled, ready: online.ready, account: accountLabel() }),
+  async emailAuth(action, email, pass) {
+    const r = action === 'register' ? await registerEmail(email, pass) : await signInEmail(email, pass);
+    if (r.error) return r.error;
+    await syncCloud();
+    ui.toast(action === 'register' ? 'Регистрира се. Прогресът ти вече е в облака.' : 'Влезе. Прогресът е синхронизиран.');
+    ui.refreshTasks();
+    return null;
+  },
+  async resetPassword(email) {
+    const r = await resetPassword(email);
+    return r.error || null;
+  },
+  async signOut() {
+    await signOutUser();
+    ui.toast('Излезе от акаунта. Прогресът остава в този браузър.');
+    ui.refreshTasks();
+  },
+  onlineTop: (mode) => topScores(mode),
+  async googleSignIn() {
+    const u = await signInGoogle();
+    if (!u) return ui.toast('Входът с Google не стана.');
+    await syncCloud();
+    ui.toast('Влезе с Google. Прогресът се пази в облака.');
+    ui.refreshTasks();
+  },
   selectMode(id) {
     if (state !== 'menu') return;
     const was = profile.mode;
     profile.mode = id;
     save();
     if ((was === 'twoway') !== (id === 'twoway')) world.setTwoWay(id === 'twoway');
-    traffic.configure({ twoWay: id === 'twoway', density: id === 'free' ? 0.45 : 1, city: profile.map === 'city' });
+    traffic.configure(trafficCfg());
     ui.refreshMenu();
   },
   selectMap(id) {
     if (state !== 'menu' || id === profile.map) return;
     profile.map = id;
+    save();
+    ui.refreshMenu();
+    buildWorld().then(() => ui.screen('menu'));
+  },
+  selectWeather(w) {
+    if (state !== 'menu' || w === profile.weather) return;
+    profile.weather = w;
     save();
     ui.refreshMenu();
     buildWorld().then(() => ui.screen('menu'));
@@ -212,7 +275,16 @@ const app = {
   setPaint(c, i) {
     profile.paints[c.id] = i;
     save();
-    player.paint.color.set(PAINTS[i].hex);
+    if (c.model || !c.police) player.paint.color.set(PAINTS[i].hex);
+    if (!c.model) buildPlayer(c, PAINTS[i].hex);
+    audio.init();
+    audio.click();
+    ui.refreshGarage();
+  },
+  setTuning(c, key, val) {
+    profile.tuning[c.id] = { ...(profile.tuning[c.id] || {}), [key]: val };
+    save();
+    buildPlayer(c, paintOf(c));
     audio.init();
     audio.click();
     ui.refreshGarage();
@@ -223,6 +295,7 @@ const app = {
     profile.owned.push(c.id);
     audio.init();
     audio.purchase();
+    ui.toast(`Купи <b>${c.name}</b>. Майка ти ще каже, че е за малко пари.`);
     app.selectCar(c);
   },
   selectCar(c) {
@@ -247,7 +320,7 @@ const app = {
     ui.refreshMenu();
   },
   setSetting(key, val) {
-    S[key] = val;
+    S()[key] = val;
     save();
     if (key === 'quality') {
       applyQuality();
@@ -259,7 +332,13 @@ const app = {
     }
     if (key === 'camera') camMode = val;
     if (key === 'volume') audio.setVolume(val);
+    if (key === 'radio') radio.setVolume(val);
     ui.refreshSettings();
+  },
+  setName(name) {
+    profile.name = name.trim().slice(0, 20) || profile.name;
+    save();
+    ui.refreshTasks();
   },
   resetProgress() {
     localStorage.removeItem('neon-highway-profile-v2');
@@ -276,21 +355,61 @@ const app = {
   horn() {
     if (hornCd > 0 || (state !== 'playing' && state !== 'countdown')) return;
     hornCd = 0.6;
-    audio.horn();
-    traffic.honk(P);
+    if (car.police) {
+      // сирена: цялата лента се отбива
+      audio.siren(1);
+      setTimeout(() => audio.siren(0), 1200);
+      const n = traffic.honk(P, 150, true);
+      if (n) ui.popup(J.pick(J.SIREN), `${n} коли се отбиха`, 'info');
+    } else {
+      audio.horn();
+      traffic.honk(P);
+    }
   },
+  flashBeams() {
+    if (flashT > 0 || state !== 'playing') return;
+    flashT = 0.35;
+    updateHeadlight();
+    if (traffic.honk(P, 90)) {
+      st.flashed++;
+      ui.popup(J.pick(J.FLASH), '', 'info');
+    }
+  },
+  hazards() {
+    if (state !== 'playing') return;
+    hazardT = 1.6;
+    if (time - lastNearT < 3 && !st.thanked) {
+      st.thanked = true;
+      st.score += 50;
+      ui.popup(J.pick(J.THANKS), '+50', 'info');
+    }
+  },
+  tuneRadio(i) {
+    if (i < 0) radio.stop();
+    else radio.play(i);
+  },
+  nextRadio: () => radio.next(),
+  radioIndex: () => radio.idx,
 };
 
 const ui = new UI(app);
+radio.onChange = (s, status) => ui.radioLabel(s, status);
 
 /* ---------- Състояния ---------- */
 function resetRun() {
   traffic.reset();
   sparks.clear();
   world.clearCheckpoints();
-  Object.assign(P, { vx: 0, nitro: 1, nitroOn: false, spin: 0, spinV: 0, scrape: 0 });
-  Object.assign(st, { score: 0, dist: 0, near: 0, topKmh: 0, combo: 0, comboT: 0, mult: 1, timeLeft: null, nextCp: 1500, cpCount: 0, cpSpawned: false });
-  if (profile.mode === 'time') st.timeLeft = 45;
+  Object.assign(P, { vx: 0, nitro: 1, nitroOn: false, spin: 0, spinV: 0, scrape: 0, bump: 0 });
+  Object.assign(st, {
+    score: 0, dist: 0, near: 0, topKmh: 0, combo: 0, comboT: 0, mult: 1, bestCombo: 0,
+    timeLeft: profile.mode === 'time' ? 45 : null, nextCp: 1500, cpCount: 0, cpSpawned: false,
+    nextRadar: 900 + Math.random() * 600, radarSpawned: false, radarBest: 0,
+    potholes: 0, fine: 0, flashed: 0, escaped: 0, copCrash: 0, oncomingDist: 0, thanked: false,
+    copCd: 5, busted: 0, copDist: null,
+    fuse: 3, grace: 5, minKmh: 90, missionCheck: 0,
+  });
+  for (const m of profile.missions) m.liveShown = m.done;
 }
 
 function startRun() {
@@ -299,13 +418,14 @@ function startRun() {
   if (previewing && previewing.id !== car.id) buildPlayer(car, paintOf(car));
   previewing = null;
   stats = carStats(car, profile.upgrades[car.id]);
+  traffic.configure(trafficCfg());
   resetRun();
   P.x = 1.75;
   P.speed = Math.min(P.speed, 22);
   state = 'countdown';
   stateT = 0;
   countN = 3;
-  ui.hudMode(profile.mode);
+  ui.hudMode(profile.mode, car.electric);
   ui.countdown('3');
   audio.beep(false);
   ui.screen('hud');
@@ -316,6 +436,7 @@ function pause() {
   pausedFrom = state;
   state = 'paused';
   for (const k in input) input[k] = false;
+  audio.siren(0);
   audio.suspend();
   ui.screen('pause');
 }
@@ -330,9 +451,10 @@ function resume() {
 function toMenu(tab = 'play') {
   if (profile.mode === 'free' && state === 'paused' && st.dist > 200) {
     audio.resume();
-    return finishRun('Край на разходката');
+    return finishRun(J.pick(J.FREE_END));
   }
   audio.resume();
+  audio.siren(0);
   resetRun();
   state = 'menu';
   P.spin = 0;
@@ -341,10 +463,12 @@ function toMenu(tab = 'play') {
   ui.screen('menu');
 }
 
-function crash(v) {
+function crash(v, reason) {
   state = 'crashing';
   stateT = 0;
+  st.reason = reason || (v.chaser ? J.pick(J.COP_CRASH_ME) : J.pick(J.CRASH));
   audio.crash();
+  audio.siren(0);
   ui.flash();
   shake = 1.2;
   const s = Math.sign(P.x - v.x) || 1;
@@ -356,6 +480,15 @@ function crash(v) {
   v1.set((P.x + v.x) / 2, 0.7, v.z * 0.5);
   sparks.emit(v1, 140, { color: [3.5, 1.8, 0.6], speed: 9, up: 4, life: 0.9 });
   sparks.emit(v1, 50, { color: [0.6, 0.6, 0.6], speed: 4, up: 2, life: 1.2 });
+}
+
+// край без удар: хванат, уволнен, изпуснат мач
+function stopRun(reason, sad = true) {
+  state = 'timeout';
+  stateT = 0;
+  st.reason = reason;
+  audio.siren(0);
+  if (sad) audio.sadTrombone();
 }
 
 function bump(v) {
@@ -373,6 +506,11 @@ function bump(v) {
   sparks.emit(v1.set(P.x - s * P.halfW, 0.6, -0.5), 40, { color: [3.5, 1.8, 0.6], speed: 6, up: 3, life: 0.6 });
   st.combo = 0;
   st.mult = 1;
+  ui.popup('Леко тенекеджийство', '', 'info');
+}
+
+function runStats() {
+  return { near: st.near, dist: st.dist, topKmh: st.topKmh, score: st.score, radarBest: st.radarBest, escaped: st.escaped, copCrash: st.copCrash, potholes: st.potholes, oncomingDist: st.oncomingDist, bestCombo: st.bestCombo, flashed: st.flashed };
 }
 
 function finishRun(reason) {
@@ -382,13 +520,38 @@ function finishRun(reason) {
   const mode = profile.mode;
   const record = st.score > (profile.best[mode] || 0);
   if (record) profile.best[mode] = st.score;
-  const cash = Math.round(st.score / (mode === 'free' ? 20 : 10));
-  profile.cash += cash;
-  profile.totals.dist += st.dist;
-  profile.totals.runs++;
-  profile.totals.near += st.near;
+  // задачи
+  checkMissions(profile, runStats());
+  const done = profile.missions.filter((m) => m.done);
+  const missionCash = done.reduce((s, m) => s + m.reward, 0);
+  // глоби: за джанти от дупките, а ако те хване КАТ - акт
+  const busted = mode === 'police' && reason && J.BUSTED.includes(reason);
+  const fine = st.fine + (busted ? 500 : 0);
+  const cash = Math.round(st.score / (mode === 'free' ? 20 : 10)) + missionCash - fine;
+  profile.cash = Math.max(0, profile.cash + cash);
+  const t = profile.totals;
+  t.dist += st.dist;
+  t.runs++;
+  t.near += st.near;
+  t.escaped += st.escaped;
+  t.copCrash += st.copCrash;
+  t.potholes += st.potholes;
+  t.flashed += st.flashed;
+  t.radarBest = Math.max(t.radarBest, st.radarBest);
+  t.topKmh = Math.max(t.topKmh, Math.round(st.topKmh));
+  // класиране в браузъра (топ 5) и онлайн
+  const entry = { name: profile.name, score: st.score, dist: st.dist, car: car.name, map: profile.map, at: Date.now() };
+  const top = (profile.top[mode] ||= []);
+  top.push(entry);
+  top.sort((a, b) => b.score - a.score);
+  top.length = Math.min(top.length, 5);
+  if (st.score > 0) submitScore(mode, entry);
+  replaceDone(profile);
   save();
-  ui.results({ reason, score: st.score, record, dist: st.dist, topKmh: st.topKmh, near: st.near, best: profile.best[mode] || 0, cash });
+  ui.results({
+    reason, score: st.score, record, dist: st.dist, topKmh: st.topKmh, near: st.near, best: profile.best[mode] || 0,
+    cash, fine, fineLabel: busted ? 'Акт от КАТ и ремонт на джанти' : 'Ремонт на джанти от дупките', tag: J.pick(J.RESULT_TAG), missions: done,
+  });
 }
 
 /* ---------- Управление ---------- */
@@ -398,7 +561,7 @@ const KEYS = {
   Space: 'nitro', ShiftLeft: 'nitro', ShiftRight: 'nitro',
 };
 addEventListener('keydown', (e) => {
-  if (document.querySelector('dialog[open]')) return;
+  if (document.querySelector('dialog[open]') || e.target?.tagName === 'INPUT') return;
   const k = KEYS[e.code];
   if (k && state !== 'menu') {
     input[k] = true;
@@ -424,7 +587,7 @@ addEventListener('keydown', (e) => {
       break;
     case 'KeyM':
       audio.init();
-      S.muted = !audio.toggleMute();
+      S().muted = !audio.toggleMute();
       save();
       break;
     case 'KeyC':
@@ -432,6 +595,15 @@ addEventListener('keydown', (e) => {
       break;
     case 'KeyH':
       app.horn();
+      break;
+    case 'KeyF':
+      app.flashBeams();
+      break;
+    case 'KeyQ':
+      app.hazards();
+      break;
+    case 'KeyN':
+      app.nextRadio();
       break;
     case 'ArrowLeft':
     case 'ArrowRight':
@@ -447,11 +619,14 @@ addEventListener('blur', () => {
   for (const k in input) input[k] = false;
   pause();
 });
-document.addEventListener('visibilitychange', () => document.hidden && pause());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
+});
 
 /* ---------- Физика ---------- */
 const GEARS = [0, 55, 95, 140, 185, 235, 400];
 function gearInfo(kmh) {
+  if (car.electric) return { gear: 1, rpm: Math.min(1, kmh / (stats.vmax * 3.6 * 1.2)) };
   let g = 1;
   while (g < GEARS.length - 1 && kmh >= GEARS[g]) g++;
   const lo = GEARS[g - 1], hi = Math.min(GEARS[g], stats.vmax * 3.6 * 1.25);
@@ -493,7 +668,9 @@ function updatePlayer(dt) {
   P.braking = input.brake;
   if (input.brake) P.speed -= stats.brake * dt;
   else if (P.speed < target) {
-    const acc = P.nitroOn ? stats.accel * 1.8 : stats.accel * (0.35 + 0.9 * Math.pow(Math.max(0, 1 - P.speed / target), 0.6));
+    // електрическата дърпа с пълна сила от нула
+    const curve = car.electric ? 1 : 0.35 + 0.9 * Math.pow(Math.max(0, 1 - P.speed / target), 0.6);
+    const acc = P.nitroOn ? stats.accel * 1.8 : stats.accel * curve;
     P.speed = Math.min(target, P.speed + acc * dt);
   } else P.speed = Math.max(target, P.speed - 6 * dt);
   P.speed = Math.max(12, P.speed);
@@ -504,18 +681,22 @@ function updateScore(dt, ev) {
   st.dist += P.speed * dt;
   st.topKmh = Math.max(st.topKmh, kmh);
   const onc = profile.mode === 'twoway' && P.x < -0.3 && kmh > 80;
+  if (onc) st.oncomingDist += P.speed * dt;
   if (kmh > 80) st.score += P.speed * dt * (kmh / 100) * st.mult * 0.5 * (onc ? 2 : 1);
 
   for (let i = 0; i < ev.nearMiss; i++) {
     st.combo++;
     st.near++;
+    st.bestCombo = Math.max(st.bestCombo, st.combo);
     st.comboT = 1;
     st.mult = 1 + Math.min(st.combo, 8) * 0.5;
     const isOnc = i < ev.oncoming;
     const bonus = Math.round(100 * st.mult * (isOnc ? 2 : 1));
     st.score += bonus;
     P.nitro = Math.min(1, P.nitro + 0.15);
-    ui.popup(isOnc ? 'Насрещна на косъм' : 'На косъм', `+${bonus}`);
+    lastNearT = time;
+    st.thanked = false;
+    ui.popup(J.pick(isOnc ? J.NEAR_ONCOMING : J.NEAR), `+${bonus}`);
     audio.nearMiss();
   }
   if (st.combo > 0) {
@@ -527,6 +708,49 @@ function updateScore(dt, ev) {
     }
   }
   return onc;
+}
+
+// Дупки: гумата минава през дупката, колата подскача и джантата си отива
+function updatePotholes() {
+  const gz = world.scenery.group.position.z;
+  for (const h of world.potholes || []) {
+    if (h.hit) continue;
+    const z = h.z + gz;
+    if (Math.abs(z) < P.halfL * 0.8 && Math.abs(h.x - P.x) < P.halfW * 0.9 + 0.35) {
+      h.hit = true;
+      st.potholes++;
+      st.fine += 20;
+      P.speed *= 0.9;
+      P.bump = 1;
+      shake = Math.max(shake, 0.55);
+      audio.thump();
+      ui.popup(J.pick(J.POTHOLE), '−20 € за джанта', 'info');
+    }
+  }
+}
+
+// Радар: снимка при минаване и бонус за скорост
+function updateRadar() {
+  if (profile.mode === 'time') return;
+  const to = st.nextRadar - st.dist;
+  if (to < 320 && !st.radarSpawned) {
+    world.addRadar(-to);
+    st.radarSpawned = true;
+  }
+  if (st.dist >= st.nextRadar) {
+    const kmh = Math.round(P.speed * 3.6);
+    st.nextRadar += 1300 + Math.random() * 900;
+    st.radarSpawned = false;
+    st.radarBest = Math.max(st.radarBest, kmh);
+    audio.shutter();
+    ui.flash();
+    if (kmh > 140) {
+      const bonus = Math.round((kmh - 120) * 9);
+      st.score += bonus;
+      ui.popup(`Радар: ${kmh} км/ч`, `+${bonus} · ${J.pick(J.RADAR)}`, 'info');
+      if (profile.mode === 'police') st.copCd = Math.min(st.copCd, 2);
+    } else ui.popup(`Радар: ${kmh} км/ч`, 'Като баба. Никакъв бонус.', 'info');
+  }
 }
 
 function updateTimeMode(dt) {
@@ -547,9 +771,59 @@ function updateTimeMode(dt) {
     ui.popup(`+${add} с`, `Контролна точка ${st.cpCount}`, 'info');
     audio.checkpoint();
   }
-  if (st.timeLeft <= 0) {
-    state = 'timeout';
-    stateT = 0;
+  if (st.timeLeft <= 0) stopRun(J.pick(J.TIMEOUT));
+}
+
+// КАТ те гони
+function updatePolice(dt, ev, diff) {
+  if (profile.mode !== 'police') return null;
+  const chasers = traffic.chasers.length;
+  st.copCd -= dt;
+  if (st.copCd <= 0 && chasers < 1 + Math.floor(diff * 2.5)) {
+    traffic.spawnChaser(P);
+    st.copCd = 14 + Math.random() * 10 - diff * 6;
+  }
+  for (let i = 0; i < ev.escaped; i++) {
+    st.escaped++;
+    st.score += 800;
+    ui.popup(J.pick(J.ESCAPE), '+800', 'info');
+  }
+  for (let i = 0; i < ev.copCrash; i++) {
+    st.copCrash++;
+    st.score += 600;
+    shake = Math.max(shake, 0.3);
+    ui.popup(J.pick(J.COP_DOWN), '+600', 'info');
+  }
+  st.busted = ev.copClose ? st.busted + dt / 2.5 : Math.max(0, st.busted - dt / 4);
+  if (st.busted >= 1) stopRun(J.pick(J.BUSTED));
+  audio.siren(traffic.chasers.length ? Math.max(0.15, 1 - (ev.copDist ?? 150) / 150) : 0);
+  return { dist: ev.copDist, next: Math.max(0, st.copCd), busted: Math.min(1, st.busted) };
+}
+
+// Закъснявам за работа: под минимума шефът те уволнява
+function updateBomb(dt) {
+  if (profile.mode !== 'bomb') return null;
+  st.minKmh = Math.min(170, 90 + Math.floor(st.dist / 1000) * 10);
+  st.grace = Math.max(0, st.grace - dt);
+  const kmh = P.speed * 3.6;
+  if (st.grace <= 0 && kmh < st.minKmh) st.fuse -= dt;
+  else st.fuse = Math.min(3, st.fuse + dt * 0.5);
+  if (st.fuse <= 0) stopRun(J.pick(J.FIRED));
+  return { min: st.minKmh, grace: st.grace, fuse: Math.max(0, st.fuse / 3) };
+}
+
+// Задачите се проверяват и по време на каране, за да има съобщение веднага
+function liveMissions(dt) {
+  st.missionCheck -= dt;
+  if (st.missionCheck > 0) return;
+  st.missionCheck = 1;
+  checkMissions(profile, runStats());
+  for (const m of profile.missions) {
+    if (m.done && !m.liveShown) {
+      m.liveShown = true;
+      ui.popup('Задача изпълнена', `+${money(m.reward)}`, 'info');
+      audio.checkpoint();
+    }
   }
 }
 
@@ -596,17 +870,25 @@ function updateCamera(dt) {
 
 function updateCarVisual(dt) {
   P.nitroFX += ((P.nitroOn ? 1 : 0) - P.nitroFX) * Math.min(1, dt * 5);
+  P.bump = Math.max(0, P.bump - dt * 4);
   player.group.position.set(P.x, 0, 0);
   player.group.rotation.y = -P.vx * 0.022 + P.spin;
   P.roll += (P.vx * 0.009 - P.roll) * Math.min(1, dt * 7);
   const pitchT = P.braking ? -0.02 : P.nitroOn ? 0.015 : input.gas ? 0.006 : 0;
   P.pitch += (pitchT - P.pitch) * Math.min(1, dt * 6);
-  player.body.rotation.set(P.pitch, 0, P.roll);
-  player.body.position.y = Math.sin(time * 27) * 0.003 * Math.min(1, P.speed / 40);
+  player.body.rotation.set(P.pitch + Math.sin(P.bump * 18) * 0.03 * P.bump, 0, P.roll);
+  player.body.position.y = Math.sin(time * 27) * 0.003 * Math.min(1, P.speed / 40) + Math.abs(Math.sin(P.bump * 14)) * 0.06 * P.bump;
   spinWheels(player, P.speed * dt, -P.vx * 0.03);
   setBrake(player, P.braking && state !== 'menu');
+  const blink = hazardT > 0 && Math.floor(hazardT * 4) % 2 === 0;
+  setBlinkers(player, blink, blink);
   player.flameMat.opacity = P.nitroFX * 0.85;
   for (const f of player.flames) f.scale.set(1, 1, 0.4 + P.nitroFX * (0.8 + Math.random() * 0.5));
+  if (player.lightA) {
+    const on = Math.floor(time * 6) % 2 === 0;
+    player.lightA.emissiveIntensity = on ? 5 : 0.2;
+    player.lightB.emissiveIntensity = on ? 0.2 : 5;
+  }
 }
 
 /* ---------- Цикъл ---------- */
@@ -615,9 +897,16 @@ function tick(dt) {
   time += dt;
   stateT += dt;
   hornCd -= dt;
+  hazardT = Math.max(0, hazardT - dt);
+  if (flashT > 0) {
+    flashT -= dt;
+    if (flashT <= 0) updateHeadlight();
+  }
   let simDt = dt;
   const diff = Math.min(1, st.dist / 8000);
   let oncBonus = false;
+  let cop = null;
+  let bomb = null;
 
   switch (state) {
     case 'menu':
@@ -635,7 +924,7 @@ function tick(dt) {
           ui.countdown(String(n));
           audio.beep(false);
         } else {
-          ui.countdown('Старт');
+          ui.countdown('Давай!');
           audio.beep(true);
           state = 'playing';
           stateT = 0;
@@ -649,8 +938,13 @@ function tick(dt) {
       updatePlayer(dt);
       const ev = traffic.update(dt, P, diff, true);
       oncBonus = updateScore(dt, ev);
+      updatePotholes();
+      updateRadar();
       updateTimeMode(dt);
-      if (ev.crash) profile.mode === 'free' ? bump(ev.crash) : crash(ev.crash);
+      cop = updatePolice(dt, ev, diff);
+      bomb = updateBomb(dt);
+      liveMissions(dt);
+      if (ev.crash && state === 'playing') profile.mode === 'free' && !ev.crash.chaser ? bump(ev.crash) : crash(ev.crash);
       break;
     }
     case 'crashing': {
@@ -663,7 +957,7 @@ function tick(dt) {
       P.nitroOn = false;
       P.braking = true;
       traffic.update(simDt, P, diff, false);
-      if (stateT > 1.9) finishRun('Катастрофа');
+      if (stateT > 1.9) finishRun(st.reason);
       break;
     }
     case 'timeout':
@@ -671,7 +965,7 @@ function tick(dt) {
       P.braking = true;
       P.nitroOn = false;
       traffic.update(dt, P, diff, false);
-      if (stateT > 1.6) finishRun('Времето изтече');
+      if (stateT > 1.8) finishRun(st.reason);
       break;
     case 'over':
       P.speed *= Math.exp(-1.0 * dt);
@@ -688,15 +982,15 @@ function tick(dt) {
   const kmh = P.speed * 3.6;
   const g = gearInfo(kmh);
   const driving = state === 'playing' || state === 'countdown' || state === 'crashing' || state === 'timeout';
-  audio.engine({ rpm: g.rpm, load: P.braking ? 0 : input.gas || P.nitroOn ? 1 : 0.45, speed01: Math.min(1, P.speed / 80), nitro: P.nitroOn, scrape: P.scrape, on: driving });
+  audio.engine({ rpm: g.rpm, load: P.braking ? 0 : input.gas || P.nitroOn ? 1 : 0.45, speed01: Math.min(1, P.speed / 80), nitro: P.nitroOn, scrape: P.scrape, on: driving, electric: !!car.electric });
   if (driving) {
-    ui.update({ score: st.score, mult: st.mult, combo: st.combo, comboT: st.comboT, dist: st.dist, kmh, gear: g.gear, rpm: g.rpm, nitro: P.nitro, nitroOn: P.nitroOn, timeLeft: st.timeLeft, oncomingBonus: oncBonus });
+    ui.update({ score: st.score, mult: st.mult, combo: st.combo, comboT: st.comboT, dist: st.dist, kmh, gear: g.gear, rpm: g.rpm, nitro: P.nitro, nitroOn: P.nitroOn, timeLeft: st.timeLeft, oncomingBonus: oncBonus, cop, bomb });
   }
 }
 
 function render() {
   grade.uniforms.time.value = time % 100;
-  if (S.quality !== 'low') composer.render();
+  if (S().quality !== 'low') composer.render();
   else renderer.render(scene, camera);
 }
 
@@ -715,6 +1009,37 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
 });
+
+/* ---------- Дневен бонус и облак ---------- */
+function dailyBonus() {
+  const d = profile.daily;
+  const now = today();
+  if (d.last === now) return;
+  const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  d.streak = d.last === y ? d.streak + 1 : 1;
+  d.last = now;
+  d.lastReward = 250 * Math.min(d.streak, 7);
+  profile.cash += d.lastReward;
+  save();
+  ui.refreshMenu();
+  setTimeout(() => ui.toast(`Дневен бонус: <b>+${money(d.lastReward)}</b> (ден ${d.streak} подред). Заплатата от гурбета пристигна.`, 7000), 900);
+}
+
+// При вход взимаме прогреса с повече карания (облака или браузъра)
+async function syncCloud() {
+  const cloud = await loadCloud();
+  if (cloud && (cloud.totals?.runs || 0) > (profile.totals.runs || 0)) {
+    profile = mergeProfile(cloud);
+    ensureMissions(profile);
+    ui.p = profile;
+    saveProfile(profile);
+    car = CARS.find((c) => c.id === profile.car) || CARS[0];
+    stats = carStats(car, profile.upgrades[car.id]);
+    ui.syncGarage();
+    ui.refreshMenu();
+    buildPlayer(car, paintOf(car));
+  } else saveCloud(profile);
+}
 
 /* ---------- Старт ---------- */
 document.fonts?.ready.then(boot, boot);
@@ -752,11 +1077,14 @@ async function boot() {
   ui.screen('menu');
   last = performance.now();
   requestAnimationFrame(frame);
+  dailyBonus();
+  if (online.enabled) initOnline().then((ok) => ok && syncCloud());
 }
 
 // За ръчни тестове от конзолата: __game.step(120) прекарва 2 секунди игра.
 window.__game = {
-  P, st, traffic, profile, input, app,
+  P, st, traffic, input, app, radio,
+  get profile() { return profile; },
   get state() { return state; },
   get world() { return world; },
   step(n = 60, dt = 1 / 60) {
