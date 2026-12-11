@@ -20,6 +20,7 @@ export class UI {
     this.buildModes();
     this.buildMaps();
     this.buildStations();
+    this.buildRadioWidget();
     this.bind();
     this.refreshMenu();
   }
@@ -381,17 +382,55 @@ export class UI {
     this.toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }
 
-  radioLabel(station, status) {
-    const el = $('radioLabel');
-    if (!station) {
-      el.innerHTML = 'Радио: <b>изключено</b>';
-    } else {
-      const s = status === 'loading' ? ' · търси сигнал' : status === 'error' ? ' · няма сигнал' : '';
-      el.innerHTML = `Радио: <b>${esc(station.name)}</b>${s}`;
+  /* ---------- Радио джаджа ---------- */
+  logoHtml(s) {
+    const mono = `<span class="rw-mono">${esc(s ? s.mono : '×')}</span>`;
+    if (!s?.logo) return mono;
+    return `${mono}<img src="${esc(s.logo)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()" style="position:absolute;inset:0">`;
+  }
+
+  buildRadioWidget() {
+    const picker = $('rwPicker');
+    const item = (i, s) => `<button class="rw-item${s ? '' : ' off'}" role="option" data-i="${i}"><span class="rw-logo" style="background:${s ? s.color : '#2a2b30'}">${this.logoHtml(s)}</span><span><b>${s ? esc(s.name) : 'Изключи радиото'}</b><small>${s ? esc(s.genre) : ''}</small></span></button>`;
+    picker.innerHTML = STATIONS.map((s, i) => item(i, s)).join('') + item(-1, null);
+    for (const b of picker.children) {
+      b.addEventListener('click', () => {
+        this.app.tuneRadio(Number(b.dataset.i));
+        this.togglePicker(false);
+      });
     }
-    el.classList.add('show');
-    clearTimeout(this.radioTimer);
-    this.radioTimer = setTimeout(() => el.classList.remove('show'), 3500);
+    $('rwLogo').addEventListener('click', () => this.togglePicker());
+    $('rwPrev').addEventListener('click', () => this.app.prevRadio());
+    $('rwNext').addEventListener('click', () => this.app.nextRadio());
+    $('rwPower').addEventListener('click', () => this.app.toggleRadio());
+    document.addEventListener('pointerdown', (e) => {
+      if (!$('radioWidget').contains(e.target)) this.togglePicker(false);
+    });
+    this.radioLabel(null, 'off');
+  }
+
+  togglePicker(open) {
+    const p = $('rwPicker');
+    const next = open ?? p.hidden;
+    p.hidden = !next;
+    $('rwLogo').setAttribute('aria-expanded', String(next));
+  }
+
+  radioLabel(station, status) {
+    const img = $('rwImg');
+    $('rwLogo').style.background = station ? station.color : '#2a2b30';
+    $('rwMono').textContent = station ? station.mono : 'FM';
+    if (station?.logo) {
+      img.hidden = false;
+      img.onerror = () => (img.hidden = true);
+      if (img.getAttribute('src') !== station.logo) img.src = station.logo;
+    } else img.hidden = true;
+    $('rwName').textContent = station ? station.name : 'Радио';
+    const st = $('rwStatus');
+    st.textContent = !station ? 'Изключено · N за следващо' : status === 'loading' ? 'Търси сигнал…' : status === 'error' ? 'Няма сигнал. Пробвай друго.' : `На живо · ${station.genre}`;
+    st.classList.toggle('live', !!station && status === 'playing');
+    $('rwPower').classList.toggle('on', !!station);
+    for (const b of $('rwPicker').children) b.setAttribute('aria-selected', String(Number(b.dataset.i) === (this.app.radioIndex?.() ?? -1)));
     this.refreshStations();
   }
 
@@ -415,7 +454,6 @@ export class UI {
     on('btnCam', () => a.cycleCamera());
     on('btnHorn', () => a.horn());
     on('btnFlash', () => a.flashBeams());
-    on('btnRadio', () => a.nextRadio());
     for (const b of $('setQuality').children) b.addEventListener('click', () => a.setSetting('quality', b.dataset.v));
     for (const b of $('setCamera').children) b.addEventListener('click', () => a.setSetting('camera', Number(b.dataset.v)));
     for (const b of $('setWeather').children) b.addEventListener('click', () => a.selectWeather(b.dataset.v));
@@ -456,6 +494,8 @@ export class UI {
     for (const s of ['loading', 'menu', 'pause', 'over']) $(s).classList.toggle('show', s === name);
     $('hud').classList.toggle('show', name === 'hud' || name === 'pause');
     document.body.classList.toggle('playing', name === 'hud');
+    document.body.classList.toggle('menu-open', name === 'menu');
+    if (name !== 'hud' && name !== 'menu') this.togglePicker(false);
   }
 
   loading() {
@@ -524,8 +564,15 @@ export class UI {
       this.last.rpm = lit;
       this.tachSegs.forEach((e, i) => e.classList.toggle('on', i < lit));
     }
-    $('nitroFill').style.width = `${(s.nitro * 100).toFixed(1)}%`;
-    $('nitroFill').parentElement.parentElement.classList.toggle('on', s.nitroOn);
+    const nw = `${Math.round(s.nitro * 100)}%`;
+    if (this.last.nitro !== nw) {
+      this.last.nitro = nw;
+      $('nitroFill').style.width = nw;
+    }
+    if (this.last.nitroOn !== s.nitroOn) {
+      this.last.nitroOn = s.nitroOn;
+      $('nitroFill').parentElement.parentElement.classList.toggle('on', s.nitroOn);
+    }
   }
 
   popup(main, sub = '', cls = '') {

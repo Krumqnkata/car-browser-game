@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { PROPS, TREES, Scenery } from './props.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { PROPS, TREES, Scenery, paint as paintGeo } from './props.js';
 
 export const LANES = [-5.25, -1.75, 1.75, 5.25];
 export const EDGE = 7; // край на лентите
@@ -13,6 +14,8 @@ const ROAD_Z = 60 - ROAD_LEN / 2;
 const TILE = 36;
 
 const rand = (a, b) => a + Math.random() * (b - a);
+// радиус (м) за удар при каране извън пътя
+const OBSTACLE = { tree: 0.55, poplar: 0.45, cypress: 0.45, palm: 0.4, house: 3.6, rock: 1.2, rockSand: 1.2, redrock: 1.9, pole: 0.3, cactus: 0.5, pineSnow: 0.5 };
 const side = () => (Math.random() < 0.5 ? -1 : 1);
 
 /* ---------- Описание на картите ---------- */
@@ -284,6 +287,97 @@ function roadTexture(theme, twoWay) {
   t.repeat.set(1, ROAD_LEN / TILE);
   return t;
 }
+// Фасада на панелен блок: 4 секции × 8 етажа. Всеки апартамент е затворил балкона си по свой начин.
+function panelTextures(variant) {
+  const walls = ['#b3ada2', '#d6c6a0', '#bfcdbf', '#dcb59c'];
+  const W = 512, H = 512, sw = W / 4, fh = H / 8;
+  const plan = [];
+  for (let f = 0; f < 8; f++) {
+    for (let s = 0; s < 4; s++) {
+      plan.push({ f, s, balcony: ['alu', 'alu', 'wood', 'open', 'brick', 'alu'][(Math.random() * 6) | 0], ac: Math.random() < 0.35, dish: Math.random() < 0.12, lit: Math.random() < 0.32, litB: Math.random() < 0.2 });
+    }
+  }
+  const map = canvasTex(W, H, (g) => {
+    g.fillStyle = walls[variant % 4];
+    g.fillRect(0, 0, W, H);
+    speckle(g, W, H, 5000, () => `rgba(0,0,0,${Math.random() * 0.06})`, 3);
+    for (const u of plan) {
+      const x = u.s * sw, y = u.f * fh;
+      // фуги между панелите
+      g.fillStyle = 'rgba(40,38,35,0.45)';
+      g.fillRect(x, y, sw, 2);
+      g.fillRect(x, y, 2, fh);
+      // прозорец
+      g.fillStyle = '#f0efe9';
+      g.fillRect(x + 10, y + 16, 40, 30);
+      g.fillStyle = '#2a333b';
+      g.fillRect(x + 13, y + 19, 16, 24);
+      g.fillRect(x + 31, y + 19, 16, 24);
+      // балкон
+      const bx = x + 60, bw = sw - 66;
+      g.fillStyle = 'rgba(0,0,0,0.22)';
+      g.fillRect(bx, y + 8, bw, fh - 8);
+      if (u.balcony === 'open') {
+        g.fillStyle = '#1d1d20';
+        g.fillRect(bx + 2, y + 10, bw - 4, fh - 26);
+        for (let k = 0; k < 6; k++) {
+          g.fillStyle = ['#c0392b', '#2980b9', '#f1c40f', '#ecf0f1', '#8e44ad'][(Math.random() * 5) | 0];
+          g.fillRect(bx + 6 + k * 8, y + 22, 5, 8);
+        }
+        g.fillStyle = '#7d7f82';
+        for (let k = 0; k < bw; k += 6) g.fillRect(bx + k, y + fh - 20, 2, 14);
+      } else if (u.balcony === 'brick') {
+        g.fillStyle = '#a5643f';
+        g.fillRect(bx + 2, y + 10, bw - 4, fh - 12);
+        g.fillStyle = '#2a333b';
+        g.fillRect(bx + 14, y + 16, bw - 28, 18);
+      } else {
+        const frame = u.balcony === 'wood' ? '#6b4426' : '#e9e9e4';
+        g.fillStyle = frame;
+        g.fillRect(bx + 2, y + 10, bw - 4, fh - 12);
+        g.fillStyle = '#34414b';
+        for (let k = 0; k < 3; k++) g.fillRect(bx + 5 + k * ((bw - 10) / 3), y + 13, (bw - 10) / 3 - 3, 28);
+        g.fillStyle = frame;
+        g.fillRect(bx + 2, y + 42, bw - 4, 2);
+      }
+      // плоча на балкона
+      g.fillStyle = 'rgba(255,255,255,0.25)';
+      g.fillRect(bx - 2, y + fh - 4, bw + 4, 4);
+      if (u.ac) {
+        g.fillStyle = '#ecece8';
+        g.fillRect(x + 18, y + 49, 16, 11);
+        g.fillStyle = '#9c9c98';
+        g.beginPath();
+        g.arc(x + 26, y + 54.5, 4, 0, 7);
+        g.fill();
+      }
+      if (u.dish) {
+        g.fillStyle = '#d8d8d4';
+        g.beginPath();
+        g.ellipse(bx + bw - 10, y + 20, 7, 9, 0.4, 0, 7);
+        g.fill();
+      }
+    }
+  });
+  const lit = canvasTex(W, H, (g) => {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, H);
+    for (const u of plan) {
+      const x = u.s * sw, y = u.f * fh;
+      if (u.lit) {
+        g.fillStyle = Math.random() < 0.75 ? `rgba(255,205,140,${0.6 + Math.random() * 0.4})` : `rgba(190,215,255,${0.5 + Math.random() * 0.4})`;
+        g.fillRect(x + 13, y + 19, 34, 24);
+      }
+      if (u.litB && u.balcony !== 'open' && u.balcony !== 'brick') {
+        g.fillStyle = `rgba(255,190,120,${0.4 + Math.random() * 0.4})`;
+        g.fillRect(x + 65, y + 13, sw - 76, 28);
+      }
+    }
+  });
+  map.anisotropy = lit.anisotropy = 4;
+  return { map, lit };
+}
+
 function signTexture(route, dests) {
   return canvasTex(512, 256, (g, w, h) => {
     g.fillStyle = '#0d6a3b';
@@ -407,10 +501,10 @@ export class World {
       sun.castShadow = this.quality !== 'low';
       sun.shadow.mapSize.set(sz, sz);
       const c = sun.shadow.camera;
-      c.left = -36;
-      c.right = 36;
-      c.top = 36;
-      c.bottom = -36;
+      c.left = -30;
+      c.right = 30;
+      c.top = 30;
+      c.bottom = -30;
       c.near = 1;
       c.far = 260;
       sun.shadow.bias = -0.0003;
@@ -524,19 +618,20 @@ export class World {
     const T = this.theme;
     const X = 8.8;
     if (T.barrier === 'guardrail') {
-      const rail = new THREE.MeshStandardMaterial({ color: 0xa9adb3, metalness: 0.85, roughness: 0.35 });
-      for (const s of [-1, 1]) {
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, ROAD_LEN), rail);
-        beam.position.set(s * X, 0.62, ROAD_Z);
-        beam.castShadow = true;
-        this.root.add(beam);
-      }
-      const geo = PROPS.railpost();
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.4 });
+      // Мантинела от 4-метрови парчета (греда + стълбче). Счупено парче изчезва, докато не се рециклира.
+      const beam = new THREE.BoxGeometry(0.06, 0.32, 4.02).translate(0, 0.62, 0);
+      const geo = mergeGeometries([PROPS.railpost().translate(0.1, 0, 0), paintGeo(beam, '#a9adb3')]);
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.8, roughness: 0.38 });
       const n = Math.floor((NEAR - FAR) / 4);
       this.scenery.add(geo, mat, n * 2, (it, i) => {
-        it.x = (i % 2 ? 1 : -1) * (X + 0.1);
-      }, { regular: true, cast: false });
+        it.side = i % 2 ? 1 : -1;
+        it.x = it.side * X;
+        it.ry = it.side > 0 ? 0 : Math.PI;
+        it.s = 1;
+        it.i = i;
+        it.broken = false;
+      }, { regular: true, cast: this.quality !== 'low' });
+      this.railKind = this.scenery.kinds[this.scenery.kinds.length - 1];
     } else if (T.barrier === 'concrete') {
       const sh = new THREE.Shape([[-0.3, 0], [0.3, 0], [0.12, 0.25], [0.09, 0.85], [-0.09, 0.85], [-0.12, 0.25]].map((p) => new THREE.Vector2(p[0], p[1])));
       const geo = new THREE.ExtrudeGeometry(sh, { depth: ROAD_LEN, bevelEnabled: false });
@@ -581,9 +676,11 @@ export class World {
         if (kind === 'pole') it.ry = 0;
       }, {
         regular: !!regular,
-        cast: kind !== 'snowbank' && kind !== 'bush',
+        cast: this.quality === 'high' && kind !== 'snowbank' && kind !== 'bush',
         tint: (it, c) => c.setHSL(0, 0, 0.82 + Math.random() * 0.2),
       });
+      // радиус за удар при каране извън пътя (храстите и снегът само забавят)
+      Object.assign(this.scenery.kinds[this.scenery.kinds.length - 1], { name: kind, radius: OBSTACLE[kind] || 0 });
     }
     if (T.city) this.buildCity();
     this.buildSigns();
@@ -607,24 +704,41 @@ export class World {
         g.globalAlpha = 1;
       })
     );
+    const panels = [0, 1, 2, 3].map((v) => panelTextures(v));
     const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const shopMats = [0xffe2b0, 0xbfe0ff, 0xffc0a0, 0xe0ffd0].map((c) => new THREE.MeshStandardMaterial({ color: 0x222222, emissive: c, emissiveIntensity: 1.3 }));
     const shopGeo = new THREE.BoxGeometry(0.2, 2.4, 1).translate(0, 1.6, 0);
     for (let i = 0; i < (this.quality === 'low' ? 40 : 70); i++) {
-      const tex = winTex[i % 3].clone();
-      tex.needsUpdate = true;
-      const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.9, color: 0x8a8a90, roughness: 0.7, metalness: 0.3 });
+      // две трети са панелки, останалите са офис сгради
+      const panel = i % 3 !== 0;
+      const src = panel ? panels[i % 4] : { map: winTex[i % 3], lit: winTex[i % 3] };
+      const map = src.map.clone();
+      const lit = src.lit === src.map ? map : src.lit.clone();
+      map.needsUpdate = lit.needsUpdate = true;
+      const mat = new THREE.MeshStandardMaterial({ map, emissiveMap: lit, emissive: 0xffffff, emissiveIntensity: panel ? 1.2 : 0.9, color: panel ? 0xffffff : 0x8a8a90, roughness: 0.85, metalness: panel ? 0 : 0.3 });
       const g = new THREE.Group();
       const body = new THREE.Mesh(box, mat);
       const shop = new THREE.Mesh(shopGeo, shopMats[i % shopMats.length]);
       g.add(body, shop);
       this.scenery.addObject(g, (it) => {
         const s = side();
-        const w = rand(10, 22), d = rand(10, 20), h = rand(14, 70) * (Math.random() < 0.15 ? 1.6 : 1);
+        let w, d, h;
+        if (panel) {
+          // панелен блок: дълъг по пътя, 8–16 етажа по 2,8 м
+          w = rand(11, 13);
+          d = rand(28, 56);
+          h = Math.round(rand(8, 16)) * 2.8;
+          map.repeat.set(Math.max(1, Math.round(d / 15)), h / 22.4);
+        } else {
+          w = rand(10, 22);
+          d = rand(10, 20);
+          h = rand(14, 70) * (Math.random() < 0.15 ? 1.6 : 1);
+          map.repeat.set(Math.max(1, Math.round(Math.max(w, d) / 8)), Math.max(1, Math.round(h / 16)));
+        }
+        lit.repeat.copy(map.repeat);
         g.position.x = s * (14 + w / 2 + rand(0, 4));
         body.scale.set(w, h, d);
-        tex.repeat.set(Math.max(1, Math.round(Math.max(w, d) / 8)), Math.max(1, Math.round(h / 16)));
-        shop.visible = Math.random() < 0.7;
+        shop.visible = !panel && Math.random() < 0.7;
         shop.position.x = -s * (w / 2 + 0.11);
         shop.scale.z = d * 0.7;
       });
@@ -939,6 +1053,42 @@ export class World {
     this.scenery.group.add(g);
     this.checkpoints.push(g);
     return g;
+  }
+
+  /* ---------- Извън пътя ---------- */
+  // Парчето мантинела от дадената страна при z (координата спрямо играча), ако не е счупено
+  railAt(side, z) {
+    if (!this.railKind) return null;
+    const gz = this.scenery.group.position.z;
+    for (const it of this.railKind.items) if (it.side === side && !it.broken && Math.abs(it.z + gz - z) < 2.2) return it;
+    return null;
+  }
+
+  breakRail(it) {
+    it.broken = true;
+    it.s = 0.0001;
+    this.scenery.write(this.railKind, it.i);
+    for (const m of this.railKind.meshes) m.instanceMatrix.needsUpdate = true;
+  }
+
+  // Дърво, скала, къща или стълб, в които се удряш
+  obstacleAt(x, halfW, halfL) {
+    const gz = this.scenery.group.position.z;
+    for (const k of this.scenery.kinds) {
+      if (!k.radius) continue;
+      for (const it of k.items) {
+        const r = k.radius * it.s;
+        const z = it.z + gz;
+        // връща нещо като кола, за да може crash/bump да работят с него
+        if (Math.abs(z) < r + halfL && Math.abs(it.x - x) < r + halfW) return { x: it.x, z, kind: k.name, wrecked: false, spinV: 0, speed: 0, halfW: r, halfL: r, obstacle: true };
+      }
+    }
+    return null;
+  }
+
+  get offroadDust() {
+    const g = this.theme.ground[1];
+    return g === 'snow' ? [0.9, 0.92, 0.95] : g === 'sand' ? [0.78, 0.58, 0.4] : g === 'concrete' ? [0.5, 0.5, 0.5] : [0.42, 0.38, 0.26];
   }
 
   checkpointZ(g) {

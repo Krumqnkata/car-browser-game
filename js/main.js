@@ -65,15 +65,64 @@ const grade = new ShaderPass({
 });
 composer.addPass(grade);
 
-function applyQuality() {
-  const q = S().quality;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1));
-  renderer.shadowMap.enabled = q !== 'low';
+// Пресети за качество. „Авто“ държи средните настройки и сам мени резолюцията според FPS.
+const QUALITY = {
+  low: { pr: 1, shadow: false, soft: false, msaa: 0, post: false, grade: false, world: 'low' },
+  medium: { pr: 1.25, shadow: true, soft: false, msaa: 2, post: true, grade: false, world: 'medium' },
+  high: { pr: 1.75, shadow: true, soft: true, msaa: 4, post: true, grade: true, world: 'high' },
+  auto: { pr: 1.5, shadow: true, soft: false, msaa: 2, post: true, grade: true, world: 'medium', dynamic: true },
+};
+const preset = () => QUALITY[S().quality] || QUALITY.auto;
+let pixelRatio = 1;
+
+function setPixelRatio(pr) {
+  pixelRatio = pr;
+  renderer.setPixelRatio(pr);
   renderer.setSize(innerWidth, innerHeight);
-  composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setPixelRatio(pr);
   composer.setSize(innerWidth, innerHeight);
 }
+
+function applyQuality() {
+  const q = preset();
+  renderer.shadowMap.enabled = q.shadow;
+  renderer.shadowMap.type = q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) {
+    if (rt.samples !== q.msaa) {
+      rt.samples = q.msaa;
+      rt.dispose();
+    }
+  }
+  grade.enabled = q.grade;
+  // при „Авто“ започваме по-ниско и качваме, ако устройството се справя
+  setPixelRatio(Math.min(devicePixelRatio, q.dynamic ? 1 : q.pr));
+}
 applyQuality();
+
+// Динамична резолюция: следи FPS всяка секунда и сваля/вдига резолюцията на рисуването.
+const perf = { frames: 0, t: 0, good: 0 };
+function dynamicResolution(dt) {
+  const q = preset();
+  if (!q.dynamic || document.hidden || state === 'paused' || state === 'loading') return;
+  perf.frames++;
+  perf.t += dt;
+  if (perf.t < 1) return;
+  const fps = perf.frames / perf.t;
+  perf.frames = 0;
+  perf.t = 0;
+  const max = Math.min(devicePixelRatio, q.pr);
+  // под 8 кадъра браузърът почти сигурно спира фонов прозорец: това не е слабо устройство
+  if (fps < 8) return;
+  if (fps < 48 && pixelRatio > 0.55) {
+    perf.good = 0;
+    setPixelRatio(Math.max(0.55, pixelRatio - (fps < 35 ? 0.2 : 0.1)));
+  } else if (fps > 57) {
+    if (++perf.good >= 3 && pixelRatio < max) {
+      perf.good = 0;
+      setPixelRatio(Math.min(max, pixelRatio + 0.1));
+    }
+  } else perf.good = 0;
+}
 
 /* ---------- Обекти ---------- */
 const traffic = new Traffic(scene);
@@ -142,10 +191,12 @@ async function buildWorld() {
   ui?.loading();
   world?.dispose();
   const fixed = MAPS.find((m) => m.id === profile.map)?.fixedWeather;
-  world = new World(scene, renderer, profile.map, { quality: S().quality, twoWay: profile.mode === 'twoway', rain: !fixed && profile.weather === 'rain' });
+  world = new World(scene, renderer, profile.map, { quality: preset().world, twoWay: profile.mode === 'twoway', rain: !fixed && profile.weather === 'rain' });
   setNight(world.night);
-  bloom.strength = world.night ? 0.5 : 0.18;
-  bloom.threshold = world.night ? 1.2 : 6;
+  // блясъкът се вижда само нощем; денем само хаби видеокартата
+  bloom.enabled = world.night;
+  bloom.strength = 0.5;
+  bloom.threshold = 1.2;
   traffic.reset();
   traffic.configure(trafficCfg());
   updateHeadlight();
@@ -395,6 +446,8 @@ const app = {
     else radio.play(i);
   },
   nextRadio: () => radio.next(),
+  prevRadio: () => radio.prev(),
+  toggleRadio: () => radio.toggle(),
   radioIndex: () => radio.idx,
 };
 
@@ -413,7 +466,7 @@ function resetRun() {
     timeLeft: profile.mode === 'time' ? 45 : null, nextCp: 1500, cpCount: 0, cpSpawned: false,
     nextRadar: 900 + Math.random() * 600, radarSpawned: false, radarBest: 0,
     potholes: 0, fine: 0, flashed: 0, escaped: 0, copCrash: 0, oncomingDist: 0, thanked: false,
-    copCd: 15, busted: 0, copDist: null, smokeShown: false,
+    copCd: 15, busted: 0, copDist: null, smokeShown: false, offShown: false, agroShown: false,
     fuse: 3, grace: 5, minKmh: 90, missionCheck: 0,
     mapMult: mapMultiplier(),
   });
@@ -502,7 +555,8 @@ function stopRun(reason, sad = true) {
 
 function bump(v) {
   const s = Math.sign(P.x - v.x) || 1;
-  if (Math.abs(P.x - v.x) > (v.halfW + P.halfW) * 0.55) {
+  // дървото не мърда: колата се изплъзва встрани от него
+  if (v.obstacle || Math.abs(P.x - v.x) > (v.halfW + P.halfW) * 0.55) {
     P.x = v.x + s * (v.halfW + P.halfW + 0.08);
     P.vx = s * 4;
   } else {
@@ -614,6 +668,9 @@ addEventListener('keydown', (e) => {
     case 'KeyN':
       app.nextRadio();
       break;
+    case 'KeyB':
+      app.prevRadio();
+      break;
     case 'ArrowLeft':
     case 'ArrowRight':
       if (state === 'menu' && menuTab === 'garage') ui.shiftCar(e.code === 'ArrowLeft' ? -1 : 1);
@@ -644,28 +701,88 @@ function gearInfo(kmh) {
   return { gear: g, rpm: Math.min(1, 0.2 + 0.8 * Math.max(0, (kmh - lo) / Math.max(1, hi - lo))) };
 }
 
+/* ---------- Мантинела и каране извън пътя ---------- */
+const RAIL_X = 8.8;
+const OFF_LIMIT = 46;
+
+// Мантинелата: при плъзгане по нея драска, при рязък удар се чупи и излизаш от пътя.
+// Бетонната стена в града не се чупи.
+function updateBarrier(dt, prevX) {
+  P.scrape = 0;
+  const T = world.theme;
+  const s = Math.sign(P.x) || 1;
+  const inner = RAIL_X - P.halfW - 0.05;
+  const outer = RAIL_X + P.halfW + 0.05;
+  const ax = Math.abs(P.x), pax = Math.abs(prevX);
+  const crossing = (pax <= inner && ax > inner) || (pax >= outer && ax < outer);
+  if (T.barrier && crossing) {
+    const fromRoad = pax <= inner;
+    const rail = T.barrier === 'guardrail' ? world.railAt(s, 0) : 'wall';
+    const hard = rail !== 'wall' && Math.abs(P.vx) > 5.5 && P.speed > 14;
+    if (rail && !hard) {
+      // остава от своята страна и драска
+      P.x = s * (fromRoad ? inner : outer);
+      if (P.vx * s * (fromRoad ? 1 : -1) > 0) P.vx *= -0.2;
+      P.speed *= 1 - 0.9 * dt;
+      P.scrape = Math.min(1, P.speed / 40);
+      shake = Math.max(shake, 0.15);
+      sparks.emit(v1.set(s * RAIL_X, 0.45, -0.8 + Math.random() * 2), 3, { color: [3.5, 1.8, 0.6], speed: 4, up: 2.5, dir: [-s * 2, 0, P.speed * 0.15], life: 0.4 });
+    } else if (rail && hard) {
+      world.breakRail(rail);
+      P.speed *= 0.72;
+      shake = 0.8;
+      st.fine += 150;
+      audio.crash();
+      sparks.emit(v1.set(s * RAIL_X, 0.6, 0), 60, { color: [3.5, 1.8, 0.6], speed: 7, up: 3, life: 0.7 });
+      ui.popup(J.pick(J.RAIL), '−150 € за мантинелата', 'info');
+    }
+  } else if (!T.barrier && Math.abs(P.x) > SHOULDER - P.halfW && Math.abs(prevX) <= SHOULDER - P.halfW && !st.offShown) {
+    st.offShown = true;
+  }
+  if (Math.abs(P.x) > OFF_LIMIT) {
+    P.x = s * OFF_LIMIT;
+    P.vx = 0;
+  }
+}
+
+// Нива, пясък или сняг: по-ниска максимална скорост, тръскане и прах
+function updateOffroad(dt) {
+  if (Math.abs(P.x) <= SHOULDER + 0.2) {
+    P.offT = 0;
+    return;
+  }
+  P.offT = (P.offT || 0) + dt;
+  const offMax = stats.vmax * 0.5;
+  if (P.speed > offMax) P.speed -= (P.speed - offMax) * 1.3 * dt;
+  shake = Math.max(shake, 0.05 + Math.min(0.15, P.speed / 400));
+  const d = world.offroadDust;
+  if (Math.random() < 0.7) sparks.emit(v1.set(P.x + (Math.random() - 0.5) * P.halfW * 2, 0.15, P.halfL), 2, { color: d, speed: 1.5, up: 1.5, dir: [0, 0, -P.speed * 0.3], life: 0.9, jitter: 0.5 });
+  if (P.offT > 4 && !st.agroShown) {
+    st.agroShown = true;
+    const b = Math.round(250 * st.mapMult);
+    st.score += b;
+    ui.popup(J.pick(J.OFFROAD), `+${b}`, 'info');
+  }
+  // удар в дърво, скала, къща или стълб
+  const ob = world.obstacleAt(P.x, P.halfW * 0.8, P.halfL * 0.8);
+  if (ob) {
+    if (profile.mode === 'free') bump(ob);
+    else crash(ob, J.pick(J.TREE));
+  }
+}
+
 function updatePlayer(dt) {
   const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const sf = Math.min(1, P.speed / 55);
   const latMax = (5.5 + 6 * sf) * stats.grip;
-  P.vx += (steer * latMax - P.vx) * Math.min(1, dt * (steer ? 6.5 : 8.5) * stats.grip);
+  const offroad = Math.abs(P.x) > SHOULDER + 0.2;
+  // извън пътя гумите държат по-малко
+  const grip = stats.grip * (offroad ? 0.7 : 1);
+  P.vx += (steer * latMax * (offroad ? 0.8 : 1) - P.vx) * Math.min(1, dt * (steer ? 6.5 : 8.5) * grip);
+  const prevX = P.x;
   P.x += P.vx * dt;
-
-  const lim = SHOULDER - P.halfW;
-  P.scrape = 0;
-  if (Math.abs(P.x) > lim) {
-    const s = Math.sign(P.x);
-    P.x = s * lim;
-    if (P.vx * s > 0) P.vx *= -0.2;
-    P.speed *= 1 - 0.9 * dt;
-    if (world.theme.barrier) {
-      P.scrape = Math.min(1, P.speed / 40);
-      shake = Math.max(shake, 0.15);
-      sparks.emit(v1.set(s * (lim + P.halfW + 0.1), 0.45, -0.8 + Math.random() * 2), 3, { color: [3.5, 1.8, 0.6], speed: 4, up: 2.5, dir: [-s * 2, 0, P.speed * 0.15], life: 0.4 });
-    } else {
-      sparks.emit(v1.set(s * (lim + P.halfW * 0.5), 0.1, 1.5), 4, { color: [0.75, 0.55, 0.4], speed: 2, up: 2, dir: [0, 0, P.speed * 0.2], life: 0.7 });
-    }
-  }
+  updateBarrier(dt, prevX);
+  updateOffroad(dt);
 
   const wantN = input.nitro && P.nitro > 0.02;
   if (wantN && !P.nitroOn) audio.nitroStart();
@@ -676,7 +793,8 @@ function updatePlayer(dt) {
   // Ускорението зависи от мощността (времето за 0–100) и пада с квадрата на скоростта.
   // Без газ колата държи около 60% от максималната скорост, като круиз контрол.
   const vmax = stats.vmax;
-  const top = P.nitroOn ? vmax * 1.18 : vmax;
+  // в нивата колата вдига най-много половината от максималната си скорост
+  const top = (P.nitroOn ? vmax * 1.18 : vmax) * (Math.abs(P.x) > SHOULDER + 0.2 ? 0.5 : 1);
   const cruise = vmax * 0.6;
   let thr = input.gas ? 1 : P.speed < cruise ? 0.45 : 0;
   if (P.nitroOn) thr = 1.7;
@@ -903,8 +1021,10 @@ function updateCamera(dt) {
     fov = 68 + sf * 6 + P.nitroFX * 6;
   } else {
     const far = camMode === 1;
-    v1.set(P.x * (far ? 0.5 : 0.6), (far ? 3.8 : 2.55 + sf * 0.2) + (portrait ? 1.5 : 0), (far ? 10.5 : 6.2 + sf * 1.1) + extra + (portrait ? 4 : 0));
-    v2.set(P.x * 0.8, 1.0, -14);
+    // на пътя камерата следва колата меко; извън пътя я догонва изцяло
+    const cx = P.x - Math.sign(P.x) * Math.min(Math.abs(P.x), 8) * (far ? 0.5 : 0.4);
+    v1.set(cx, (far ? 3.8 : 2.55 + sf * 0.2) + (portrait ? 1.5 : 0), (far ? 10.5 : 6.2 + sf * 1.1) + extra + (portrait ? 4 : 0));
+    v2.set(P.x - Math.sign(P.x) * Math.min(Math.abs(P.x), 8) * 0.2, 1.0, -14);
     const k = 1 - Math.exp(-dt * 6);
     camPos.lerp(v1, k);
     camLook.lerp(v2, k);
@@ -1001,7 +1121,7 @@ function tick(dt) {
     case 'crashing': {
       simDt = stateT < 0.7 ? dt * 0.35 : dt;
       P.speed *= Math.exp(-1.8 * simDt);
-      P.x = THREE.MathUtils.clamp(P.x + P.vx * simDt, -SHOULDER + P.halfW, SHOULDER - P.halfW);
+      P.x = THREE.MathUtils.clamp(P.x + P.vx * simDt, -OFF_LIMIT, OFF_LIMIT);
       P.vx *= Math.exp(-2.5 * simDt);
       P.spin += P.spinV * simDt;
       P.spinV *= Math.exp(-1.6 * simDt);
@@ -1043,24 +1163,25 @@ function tick(dt) {
 
 function render() {
   grade.uniforms.time.value = time % 100;
-  if (S().quality !== 'low') composer.render();
+  if (preset().post) composer.render();
   else renderer.render(scene, camera);
 }
 
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const raw = (now - last) / 1000;
+  const dt = Math.min(0.05, raw);
   last = now;
   tick(dt);
   render();
+  dynamicResolution(Math.min(raw, 0.25));
 }
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
+  setPixelRatio(pixelRatio);
 });
 
 /* ---------- Дневен бонус и облак ---------- */
@@ -1136,7 +1257,7 @@ async function boot() {
 
 // За ръчни тестове от конзолата: __game.step(120) прекарва 2 секунди игра.
 window.__game = {
-  P, st, traffic, input, app, radio,
+  P, st, traffic, input, app, radio, renderer, scene, camera, composer,
   get profile() { return profile; },
   get state() { return state; },
   get world() { return world; },

@@ -115,10 +115,10 @@
           <div class="setting">
             <span>Качество</span>
             <div class="seg" id="setQuality">
-              <button data-v="low">Ниско</button><button data-v="medium">Средно</button><button data-v="high">Високо</button>
+              <button data-v="auto">Авто</button><button data-v="low">Ниско</button><button data-v="medium">Средно</button><button data-v="high">Високо</button>
             </div>
           </div>
-          <p class="setting-note">„Ниско“ изключва сенките и блясъка на светлините. За служебния лаптоп.</p>
+          <p class="setting-note">„Авто“ следи кадрите в секунда и сам сваля или вдига резолюцията. „Ниско“ е за служебния лаптоп, „Високо“ е за геймърския компютър на братовчеда.</p>
           <h2>Звук</h2>
           <div class="setting">
             <label for="setVolume">Двигател и ефекти</label>
@@ -147,7 +147,7 @@
             <dt><kbd>F</kbd></dt><dd>Мигни с дългите: колата отпред се маха</dd>
             <dt><kbd>H</kbd></dt><dd>Клаксон (при полицейската кола: сирена)</dd>
             <dt><kbd>Q</kbd></dt><dd>Аварийки: „мерси“ след изпреварване</dd>
-            <dt><kbd>N</kbd></dt><dd>Следващо радио</dd>
+            <dt><kbd>N</kbd><kbd>B</kbd></dt><dd>Следващо / предишно радио</dd>
             <dt><kbd>C</kbd></dt><dd>Смяна на камерата</dd>
             <dt><kbd>P</kbd></dt><dd>Пауза</dd>
             <dt><kbd>M</kbd></dt><dd>Без звук</dd>
@@ -185,9 +185,6 @@
         <button id="btnHorn" class="icon-btn touch-only" aria-label="Клаксон">
           <svg viewBox="0 0 24 24"><path d="M3 10v4h3l5 4V6L6 10H3z"/><path d="M15 9l4-2M15 12h5M15 15l4 2"/></svg>
         </button>
-        <button id="btnRadio" class="icon-btn" aria-label="Следващо радио (N)" title="Радио (N)">
-          <svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M7 8l10-4"/><circle cx="16" cy="14" r="2.5"/><path d="M6 12h5M6 15h5"/></svg>
-        </button>
         <button id="btnCam" class="icon-btn" aria-label="Смени камерата (C)" title="Камера (C)">
           <svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="1.5"/><path d="M16 11l5-3v8l-5-3"/></svg>
         </button>
@@ -195,7 +192,6 @@
           <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
         </button>
       </div>
-      <div id="radioLabel" class="radio-label"></div>
       <div id="popups"></div>
       <div id="countdown"></div>
       <div class="cluster">
@@ -261,6 +257,24 @@
         </div>
       </form>
     </dialog>
+
+    <!-- Радио в колата: винаги на екрана -->
+    <div id="radioWidget" class="radio-widget" aria-label="Радио">
+      <div id="rwPicker" class="rw-picker" role="listbox" aria-label="Радиа" hidden></div>
+      <button id="rwLogo" class="rw-logo" aria-label="Избери радио" aria-expanded="false" title="Избери радио">
+        <img id="rwImg" alt="" hidden>
+        <span id="rwMono" class="rw-mono">FM</span>
+      </button>
+      <div class="rw-info">
+        <b id="rwName">Радио</b>
+        <small id="rwStatus">Изключено · N за следващо</small>
+      </div>
+      <div class="rw-btns">
+        <button id="rwPrev" aria-label="Предишно радио (B)" title="Предишно (B)"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button id="rwPower" aria-label="Пусни или спри радиото" title="Вкл./изкл."><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/></svg></button>
+        <button id="rwNext" aria-label="Следващо радио (N)" title="Следващо (N)"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+      </div>
+    </div>
 
     <div id="flash"></div>
 

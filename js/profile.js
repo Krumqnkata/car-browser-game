@@ -19,7 +19,7 @@ const DEFAULT = {
   missions: [],
   daily: { last: '', streak: 0 },
   totals: { dist: 0, runs: 0, near: 0, escaped: 0, copCrash: 0, potholes: 0, radarBest: 0, topKmh: 0, time: 0, flashed: 0 },
-  settings: { quality: 'high', volume: 0.8, radio: 0.7, camera: 0, muted: false },
+  settings: { quality: 'auto', qualityV: 2, volume: 0.8, radio: 0.7, camera: 0, muted: false },
 };
 
 export function loadProfile() {
@@ -36,6 +36,8 @@ export function mergeProfile(saved) {
   p.settings = { ...DEFAULT.settings, ...(saved.settings || {}) };
   p.totals = { ...DEFAULT.totals, ...(saved.totals || {}) };
   p.daily = { ...DEFAULT.daily, ...(saved.daily || {}) };
+  // старото „Високо“ по подразбиране лагваше на много устройства: всички минават на „Авто“ веднъж
+  if (saved.settings?.qualityV !== 2) Object.assign(p.settings, { quality: 'auto', qualityV: 2 });
   if (!p.name) p.name = `${NICKS[(Math.random() * NICKS.length) | 0]}${(Math.random() * 900 + 100) | 0}`;
   // рекорд от първата версия на играта
   try {

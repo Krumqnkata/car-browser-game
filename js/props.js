@@ -26,7 +26,7 @@ function bumpy(geo, amt) {
 }
 
 // Оцветява геометрията; jitter дава лека разлика по стени
-function paint(geo, color, jitter = 0.08, grad = null) {
+export function paint(geo, color, jitter = 0.08, grad = null) {
   const g = geo.index ? geo.toNonIndexed() : geo;
   if (g.attributes.uv) g.deleteAttribute('uv');
   const n = g.attributes.position.count;

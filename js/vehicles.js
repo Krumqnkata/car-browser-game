@@ -44,7 +44,7 @@ export function mats() {
     glass: new THREE.MeshPhysicalMaterial({ color: 0x0c1116, roughness: 0.04, metalness: 0.4, clearcoat: 1, side: THREE.DoubleSide, envMapIntensity: 1.4 }),
     rubber: new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.95 }),
     rimDark: new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.5, metalness: 0.6 }),
-    head: new THREE.MeshStandardMaterial({ color: 0xcfd3d8, roughness: 0.12, metalness: 0.9, emissive: new THREE.Color(1, 0.97, 0.9), emissiveIntensity: 0 }),
+    head: new THREE.MeshStandardMaterial({ color: 0xffffff, map: lampTexture('head'), emissiveMap: lampTexture('head'), roughness: 0.12, metalness: 0.6, emissive: new THREE.Color(1, 0.97, 0.9), emissiveIntensity: 0 }),
     cargo: new THREE.MeshStandardMaterial({ color: 0xdcdcd8, roughness: 0.55, metalness: 0.15 }),
     bed: new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.9 }),
     shadow: new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.85 }),
@@ -58,6 +58,41 @@ export function setNight(night) {
   LIGHT.night = night;
   LIGHT.tail = night ? 1.3 : 0.25;
   mats().head.emissiveIntensity = night ? 3.2 : 0;
+}
+
+// LED шарка за фаровете и стоповете: светят само ивиците, рамката остава тъмна
+const lampTex = {};
+function lampTexture(kind) {
+  if (lampTex[kind]) return lampTex[kind];
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 32;
+  const g = c.getContext('2d');
+  if (kind === 'tail') {
+    g.fillStyle = '#2a0204';
+    g.fillRect(0, 0, 128, 32);
+    g.fillStyle = '#ff1a2a';
+    for (let i = 0; i < 3; i++) g.fillRect(6, 5 + i * 8, 116, 4);
+    g.fillStyle = '#ff6a40';
+    g.fillRect(100, 5, 22, 20);
+  } else {
+    g.fillStyle = '#3c4046';
+    g.fillRect(0, 0, 128, 32);
+    g.fillStyle = '#fbfbff';
+    g.fillRect(6, 24, 116, 4);
+    for (const x of [30, 70]) {
+      const gr = g.createRadialGradient(x, 13, 1, x, 13, 11);
+      gr.addColorStop(0, '#ffffff');
+      gr.addColorStop(1, '#8c929b');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(x, 13, 10, 0, 7);
+      g.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return (lampTex[kind] = t);
 }
 
 function blobTexture() {
@@ -571,7 +606,7 @@ export function createVehicle(type, color, opts = {}) {
     wheels: [],
     paint: paintMaterial(color),
     paint2: new THREE.MeshStandardMaterial({ color: opts.stripe || 0x2a2d33, roughness: 0.5, metalness: 0.2 }),
-    tailMat: new THREE.MeshStandardMaterial({ color: 0x4a0508, roughness: 0.25, metalness: 0.3, emissive: new THREE.Color(1, 0.03, 0.05), emissiveIntensity: LIGHT.tail }),
+    tailMat: new THREE.MeshStandardMaterial({ color: 0xffffff, map: lampTexture('tail'), emissiveMap: lampTexture('tail'), roughness: 0.25, metalness: 0.3, emissive: new THREE.Color(1, 0.35, 0.35), emissiveIntensity: LIGHT.tail }),
     blinkL: new THREE.MeshStandardMaterial({ color: 0x5a3a10, roughness: 0.3, emissive: new THREE.Color(1, 0.45, 0.05), emissiveIntensity: 0 }),
     blinkR: new THREE.MeshStandardMaterial({ color: 0x5a3a10, roughness: 0.3, emissive: new THREE.Color(1, 0.45, 0.05), emissiveIntensity: 0 }),
     plateMat: new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.5 }),
