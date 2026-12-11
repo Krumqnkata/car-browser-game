@@ -682,3 +682,5 @@ body[data-tab="garage"] .showcase, body[data-tab="settings"] .showcase, body[dat
   .wallet b { font-size: 15px; white-space: nowrap; }
   .avatar { width: 30px; height: 30px; font-size: 14px; }
 }
+/* Прозорците са вътре в #ui, който пропуска клика към 3D сцената: те трябва да го хващат */
+dialog { pointer-events: auto; }
