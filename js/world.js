@@ -1055,6 +1055,26 @@ export class World {
     return g;
   }
 
+  // Смяна на качеството на живо, без да се строи картата наново
+  setQuality(q) {
+    this.quality = q;
+    if (this.sun) {
+      const sz = q === 'high' ? 4096 : 2048;
+      this.sun.castShadow = q !== 'low';
+      if (this.sun.shadow.mapSize.x !== sz) {
+        this.sun.shadow.mapSize.set(sz, sz);
+        this.sun.shadow.map?.dispose();
+        this.sun.shadow.map = null;
+      }
+    }
+    for (const k of this.scenery.kinds) {
+      if (!k.name) continue;
+      const cast = q === 'high' && k.name !== 'snowbank' && k.name !== 'bush';
+      for (const m of k.meshes) m.castShadow = cast;
+    }
+    if (this.railKind) for (const m of this.railKind.meshes) m.castShadow = q !== 'low';
+  }
+
   /* ---------- Извън пътя ---------- */
   // Парчето мантинела от дадената страна при z (координата спрямо играча), ако не е счупено
   railAt(side, z) {

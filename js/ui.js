@@ -96,6 +96,17 @@ export class UI {
       b.disabled = !!fixed;
     }
     $('modeBest').textContent = fmt(p.best[p.mode] || 0);
+    // избраното: кола, режим, маршрут и време (долу до бутона и голямо до колата)
+    const car = CARS.find((c) => c.id === p.car) || CARS[0];
+    const mode = MODES.find((m) => m.id === p.mode) || MODES[0];
+    const map = MAPS.find((m) => m.id === p.map) || MAPS[0];
+    const weather = map.fixedWeather ? map.time.toLowerCase() : p.weather === 'rain' ? 'дъжд' : 'ясно';
+    $('startCarName').textContent = car.name;
+    $('startSummary').textContent = `${mode.name} · ${map.name} · ${weather}`;
+    $('scMode').textContent = `${mode.name} · ${map.route} ${map.name}`;
+    $('scCar').textContent = car.name;
+    $('scMeta').textContent = `Рекорд ${fmt(p.best[p.mode] || 0)} · точки ×${String(map.mult + (!map.fixedWeather && p.weather === 'rain' ? 0.2 : 0)).replace('.', ',')}`;
+    this.refreshAccountChip();
     $('tasksDot').hidden = !(p.missions || []).some((m) => m.done) && p.daily.last === p.daily.shown;
     this.refreshGarage();
     this.refreshSettings();
@@ -106,6 +117,7 @@ export class UI {
     for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
     for (const t of ['play', 'garage', 'tasks', 'settings']) $(`tab-${t}`).classList.toggle('show', t === name);
     this.currentTab = name;
+    document.body.dataset.tab = name;
     if (name === 'tasks') this.refreshTasks();
     this.app.onTab(name);
   }
@@ -261,8 +273,7 @@ export class UI {
       if (b.dataset.v === 'online') b.disabled = !this.app.onlineEnabled;
     }
     this.renderLeaderboard();
-    $('nickInput').value = p.name;
-    this.renderOnline();
+    this.refreshAccountChip();
     const t = p.totals;
     const rows = [
       ['Изминати километри', `${fmt(t.dist / 1000)} км`],
@@ -299,52 +310,138 @@ export class UI {
       .join('');
   }
 
-  renderOnline() {
-    const box = $('onlineBox');
+  /* ---------- Акаунт ---------- */
+  refreshAccountChip() {
     const st = this.app.onlineStatus();
-    if (!st.enabled) {
-      box.textContent = 'Онлайн класирането е изключено: няма настроен Firebase (виж js/firebase-config.js).';
-      return;
-    }
-    if (!st.ready) {
-      box.textContent = 'Свързване…';
-      return;
-    }
-    if (st.account) {
-      box.innerHTML = `Влязъл си като <b></b>. Прогресът се пази в облака.<br><button class="btn" id="signOutBtn">Изход</button>`;
-      box.querySelector('b').textContent = st.account;
-      $('signOutBtn').addEventListener('click', () => this.app.signOut());
-      return;
-    }
-    box.innerHTML = `
-      <p>${st.anon ? 'Играеш анонимно. ' : ''}Влез, за да си в онлайн класирането и да имаш същия прогрес на телефона и компютъра.</p>
-      <form id="authForm" class="auth-form">
-        <label>Имейл <input id="authEmail" type="email" autocomplete="username" required></label>
-        <label>Парола <input id="authPass" type="password" autocomplete="current-password" minlength="6" required></label>
-        <p id="authMsg" class="auth-msg" role="alert"></p>
-        <div class="btn-row">
-          <button class="btn primary" value="login">Вход</button>
-          <button class="btn" value="register">Регистрация</button>
+    const info = this.app.accountInfo();
+    const name = this.p.name || 'Джигит';
+    $('accAvatar').textContent = name.trim()[0]?.toUpperCase() || 'Д';
+    $('accAvatar').classList.toggle('online', !!info);
+    $('accName').textContent = name;
+    $('accState').textContent = info ? 'В облака' : st.enabled && st.ready ? 'Гост · влез' : st.enabled ? 'Свързване…' : 'Само тук';
+    $('tasksAccountText').textContent = info ? `Акаунт: ${info.email || info.name}` : 'Влез, за да пазиш прогреса в облака';
+  }
+
+  openAccount(view) {
+    this.renderAccount(view || 'login');
+    const d = $('accountDialog');
+    if (!d.open) d.showModal();
+    setTimeout(() => d.querySelector('input')?.focus(), 30);
+  }
+
+  renderAccount(view = this.accView || 'login') {
+    this.accView = view;
+    const st = this.app.onlineStatus();
+    const info = this.app.accountInfo();
+    const p = this.p;
+    const body = $('accBody');
+    const initial = esc((p.name || 'Д').trim()[0]?.toUpperCase() || 'Д');
+    const nickField = (id) => `<label class="field">Прякор<input id="${id}" type="text" maxlength="20" autocomplete="nickname" spellcheck="false" value="${esc(p.name)}"></label>`;
+
+    if (info) {
+      const t = p.totals;
+      const best = Math.max(0, ...Object.values(p.best || {}));
+      const when = info.lastSave ? new Date(info.lastSave).toLocaleString('bg-BG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+      body.innerHTML = `
+        <div class="acc-head">
+          <span class="avatar big online">${info.photo ? `<img src="${esc(info.photo)}" alt="" referrerpolicy="no-referrer">` : initial}</span>
+          <div><h2 id="accTitle">${esc(p.name)}</h2><p class="muted">${esc(info.email)} · вход с ${esc(info.provider)}</p></div>
         </div>
-        <button type="button" class="link-btn" id="forgotBtn">Забравена парола</button>
-      </form>
-      <button class="btn" id="googleBtn">Вход с Google</button>`;
-    const form = $('authForm');
-    form.addEventListener('keydown', (e) => e.stopPropagation());
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const action = e.submitter?.value || 'login';
-      $('authMsg').textContent = action === 'login' ? 'Влизане…' : 'Регистрация…';
-      const err = await this.app.emailAuth(action, $('authEmail').value.trim(), $('authPass').value);
-      if (err) $('authMsg').textContent = err;
-    });
-    $('forgotBtn').addEventListener('click', async () => {
-      const email = $('authEmail').value.trim();
-      if (!email) return ($('authMsg').textContent = 'Напиши имейла си горе.');
-      const err = await this.app.resetPassword(email);
-      $('authMsg').textContent = err || 'Изпратихме ти имейл с линк за нова парола.';
-    });
-    $('googleBtn').addEventListener('click', () => this.app.googleSignIn());
+        <p class="acc-sync"><i></i>${when ? `Прогресът е в облака. Последно запазване: ${esc(when)}` : 'Прогресът ще се запише в облака след първото каране.'}</p>
+        ${nickField('accNick')}
+        <dl class="acc-stats">
+          <div><dt>Карания</dt><dd>${fmt(t.runs)}</dd></div>
+          <div><dt>Километри</dt><dd>${fmt(t.dist / 1000)}</dd></div>
+          <div><dt>Най-добър резултат</dt><dd>${fmt(best)}</dd></div>
+          <div><dt>Кинти</dt><dd>${money(p.cash)}</dd></div>
+        </dl>
+        <div class="btn-row">
+          <button class="btn" id="accSave">Запази сега</button>
+          <button class="btn danger" id="accOut">Изход</button>
+        </div>`;
+      $('accSave').addEventListener('click', async (e) => {
+        e.currentTarget.disabled = true;
+        e.currentTarget.textContent = 'Записване…';
+        await this.app.saveNow();
+        this.renderAccount();
+      });
+      $('accOut').addEventListener('click', () => this.app.signOut());
+    } else if (!st.enabled || !st.ready) {
+      body.innerHTML = `
+        <h2 id="accTitle">Профил</h2>
+        <p class="muted">${st.enabled ? 'Свързване с онлайн услугата…' : 'Онлайн входът не е настроен. Прогресът се пази само в този браузър.'}</p>
+        ${nickField('accNick')}`;
+    } else {
+      const reg = view === 'register';
+      body.innerHTML = `
+        <h2 id="accTitle">${reg ? 'Нов акаунт' : 'Влез в гаража си'}</h2>
+        <p class="muted">Колите, кинтите и рекордите ти на всяко устройство, плюс място в онлайн класирането.</p>
+        <div class="seg acc-tabs" role="tablist">
+          <button type="button" data-v="login" aria-pressed="${!reg}">Вход</button>
+          <button type="button" data-v="register" aria-pressed="${reg}">Регистрация</button>
+        </div>
+        <form id="authForm" class="auth-form" novalidate>
+          ${reg ? nickField('authNick') : ''}
+          <label class="field">Имейл<input id="authEmail" type="email" autocomplete="email" inputmode="email" required></label>
+          <label class="field">Парола
+            <span class="pass-wrap">
+              <input id="authPass" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" minlength="6" required>
+              <button type="button" class="pass-toggle" id="passToggle" aria-label="Покажи паролата" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </span>
+          </label>
+          ${reg ? '<p class="hint-line">Поне 6 знака. „123456“ не е добра идея, дори за джигит.</p>' : ''}
+          <p id="authMsg" class="auth-msg" role="alert"></p>
+          <button class="btn primary wide" id="authSubmit">${reg ? 'Създай акаунт' : 'Влез'}</button>
+          ${reg ? '' : '<button type="button" class="link-btn" id="forgotBtn">Забравена парола?</button>'}
+        </form>
+        <div class="or"><span>или</span></div>
+        <button class="btn google-btn" id="googleBtn"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.5 5.8c4.4-4.1 6.8-10.1 6.8-17.1z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C.9 16.5 0 20.1 0 24s.9 7.5 2.6 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.3 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z"/></svg><span>Продължи с Google</span></button>`;
+      for (const b of body.querySelectorAll('.acc-tabs button')) b.addEventListener('click', () => this.openAccount(b.dataset.v));
+      $('passToggle').addEventListener('click', (e) => {
+        const show = $('authPass').type === 'password';
+        $('authPass').type = show ? 'text' : 'password';
+        e.currentTarget.setAttribute('aria-pressed', String(show));
+        e.currentTarget.setAttribute('aria-label', show ? 'Скрий паролата' : 'Покажи паролата');
+      });
+      const msg = (t, ok) => {
+        $('authMsg').textContent = t;
+        $('authMsg').classList.toggle('ok', !!ok);
+      };
+      $('authForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = $('authEmail').value.trim();
+        const pass = $('authPass').value;
+        const nick = reg ? $('authNick').value.trim() : '';
+        if (reg && !nick) return msg('Напиши прякор. Без прякор не си джигит.');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return msg('Този имейл не изглежда истински.');
+        if (pass.length < 6) return msg('Паролата трябва да е поне 6 знака.');
+        const btn = $('authSubmit');
+        btn.disabled = true;
+        btn.textContent = 'Момент…';
+        msg('');
+        const err = await this.app.emailAuth(reg ? 'register' : 'login', email, pass, nick);
+        if (err) {
+          msg(err);
+          btn.disabled = false;
+          btn.textContent = reg ? 'Създай акаунт' : 'Влез';
+        }
+      });
+      $('forgotBtn')?.addEventListener('click', async () => {
+        const email = $('authEmail').value.trim();
+        if (!email) return msg('Напиши имейла си горе и натисни пак.');
+        const err = await this.app.resetPassword(email);
+        msg(err || 'Изпратихме ти имейл с линк за нова парола. Провери и в спама.', !err);
+      });
+      $('googleBtn').addEventListener('click', () => this.app.googleSignIn());
+    }
+    const nick = $('accNick');
+    nick?.addEventListener('change', (e) => this.app.setName(e.target.value));
+    body.querySelectorAll('input').forEach((i) => i.addEventListener('keydown', (e) => e.stopPropagation()));
+  }
+
+  closeAccount() {
+    const d = $('accountDialog');
+    if (d.open) d.close();
   }
 
   addCredits(list) {
@@ -463,8 +560,15 @@ export class UI {
     });
     $('setVolume').addEventListener('input', (e) => a.setSetting('volume', Number(e.target.value)));
     $('setRadioVol').addEventListener('input', (e) => a.setSetting('radio', Number(e.target.value)));
-    $('nickInput').addEventListener('change', (e) => a.setName(e.target.value));
-    $('nickInput').addEventListener('keydown', (e) => e.stopPropagation());
+    on('accountBtn', () => this.openAccount());
+    on('redetectBtn', () => a.redetectQuality());
+    on('tasksAccount', () => this.openAccount());
+    on('startCar', () => this.tab('garage'));
+    $('accClose').addEventListener('click', () => this.closeAccount());
+    // клик извън прозореца го затваря
+    $('accountDialog').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) this.closeAccount();
+    });
     on('resetBtn', () => $('confirmReset').showModal());
     $('confirmReset').addEventListener('close', () => {
       if ($('confirmReset').returnValue === 'ok') a.resetProgress();

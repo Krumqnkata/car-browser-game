@@ -44,7 +44,18 @@
           <button role="tab" data-tab="settings" aria-selected="false">Настройки</button>
         </nav>
         <div class="wallet"><span>Кинти</span><b id="cash">0 €</b></div>
+        <button id="accountBtn" class="account-chip" aria-haspopup="dialog" title="Акаунт">
+          <span id="accAvatar" class="avatar">Д</span>
+          <span class="acc-text"><b id="accName">Джигит</b><small id="accState">Гост</small></span>
+        </button>
       </header>
+
+      <!-- Голям надпис до колата в 3D сцената (само на широк екран) -->
+      <div class="showcase" aria-hidden="true">
+        <span id="scMode" class="sc-mode"></span>
+        <b id="scCar" class="sc-car"></b>
+        <span id="scMeta" class="sc-meta"></span>
+      </div>
 
       <div class="sheet">
         <div id="tab-play" class="tab show" role="tabpanel">
@@ -58,9 +69,16 @@
               <button data-v="clear">Ясно</button><button data-v="rain">Дъжд</button>
             </div>
           </div>
-          <div class="start-row">
-            <p class="best-line">Рекорд: <b id="modeBest">0</b></p>
-            <button id="playBtn" class="btn primary"><span>Палим</span><kbd>Enter</kbd></button>
+          <div class="start-bar">
+            <button id="startCar" class="start-car" title="Смени колата в гаража">
+              <small>Колата</small>
+              <b id="startCarName"></b>
+              <span id="startSummary"></span>
+            </button>
+            <div class="start-right">
+              <p class="best-line">Рекорд <b id="modeBest">0</b></p>
+              <button id="playBtn" class="btn primary"><span>Палим</span><kbd>Enter</kbd></button>
+            </div>
           </div>
         </div>
 
@@ -100,12 +118,7 @@
             <button data-v="local" aria-pressed="true">Този браузър</button><button data-v="online">Онлайн</button>
           </div>
           <ol id="leaderboard" class="leaderboard"></ol>
-          <h2>Профил</h2>
-          <div class="setting">
-            <label for="nickInput">Прякор</label>
-            <input id="nickInput" type="text" maxlength="20" autocomplete="nickname" spellcheck="false">
-          </div>
-          <div id="onlineBox" class="online-box"></div>
+          <button id="tasksAccount" class="btn wide-left"><span id="tasksAccountText">Акаунт и прякор</span><svg viewBox="0 0 24 24" class="chev"><path d="M9 6l6 6-6 6"/></svg></button>
           <h2>Статистика</h2>
           <dl id="statsList" class="rows"></dl>
         </div>
@@ -118,7 +131,8 @@
               <button data-v="auto">Авто</button><button data-v="low">Ниско</button><button data-v="medium">Средно</button><button data-v="high">Високо</button>
             </div>
           </div>
-          <p class="setting-note">„Авто“ следи кадрите в секунда и сам сваля или вдига резолюцията. „Ниско“ е за служебния лаптоп, „Високо“ е за геймърския компютър на братовчеда.</p>
+          <p class="setting-note">Качеството се избира само при първото пускане според видеокартата и се сменя веднага, без презареждане. „Авто“ следи кадрите в секунда и сам сваля или вдига резолюцията. „Ниско“ е за служебния лаптоп, „Високо“ е за геймърския компютър на братовчеда.</p>
+          <button id="redetectBtn" class="btn small-btn">Тествай видеокартата отново</button>
           <h2>Звук</h2>
           <div class="setting">
             <label for="setVolume">Двигател и ефекти</label>
@@ -246,6 +260,14 @@
         </div>
       </div>
     </section>
+
+    <!-- Акаунт: вход, регистрация и профил -->
+    <dialog id="accountDialog" class="account-dialog" aria-labelledby="accTitle">
+      <button class="dlg-close" id="accClose" aria-label="Затвори">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div id="accBody"></div>
+    </dialog>
 
     <dialog id="confirmReset" class="confirm">
       <form method="dialog">

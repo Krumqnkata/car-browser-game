@@ -14,7 +14,7 @@ import { UI, money } from './ui.js';
 import { CARS, PAINTS, MAPS, carStats, upgradeCost, MAX_LEVEL, DRAG_POW } from './data.js';
 import { loadProfile, saveProfile, mergeProfile, today } from './profile.js';
 import { ensureMissions, checkMissions, replaceDone } from './missions.js';
-import { online, initOnline, submitScore, topScores, saveCloud, loadCloud, signInGoogle, registerEmail, signInEmail, resetPassword, signOutUser, accountLabel } from './online.js';
+import { online, initOnline, submitScore, topScores, saveCloud, loadCloud, signInGoogle, registerEmail, signInEmail, resetPassword, signOutUser, accountLabel, accountInfo } from './online.js';
 import * as J from './jokes.js';
 
 let profile = loadProfile();
@@ -98,6 +98,46 @@ function applyQuality() {
   setPixelRatio(Math.min(devicePixelRatio, q.dynamic ? 1 : q.pr));
 }
 applyQuality();
+
+// Смяна на качеството на живо: без зареждане на картата наново
+function liveQuality() {
+  applyQuality();
+  world?.setQuality(preset().world);
+  // сенките се включват/изключват в шейдърите, затова материалите се прекомпилират
+  scene.traverse((o) => {
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    ms.forEach((m) => (m.needsUpdate = true));
+  });
+}
+
+const QUALITY_NAMES = { auto: 'Авто', low: 'Ниско', medium: 'Средно', high: 'Високо' };
+
+// При първото пускане: кратък тест на видеокартата и избор на качество
+function detectQuality() {
+  const gl = renderer.getContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  let pick;
+  let ms = null;
+  if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) pick = 'low';
+  else {
+    // 12 кадъра на „Високо“: мерим колко време чака видеокартата
+    S().quality = 'high';
+    liveQuality();
+    for (let i = 0; i < 3; i++) render();
+    gl.finish();
+    const t0 = performance.now();
+    for (let i = 0; i < 12; i++) render();
+    gl.finish();
+    ms = (performance.now() - t0) / 12;
+    pick = ms < (mobile ? 6 : 9) ? 'high' : ms < 22 ? 'auto' : 'low';
+  }
+  Object.assign(S(), { quality: pick, detected: true, gpu: gpu.slice(0, 80), benchMs: ms && Math.round(ms * 10) / 10 });
+  liveQuality();
+  save();
+  return pick;
+}
 
 // Динамична резолюция: следи FPS всяка секунда и сваля/вдига резолюцията на рисуването.
 const perf = { frames: 0, t: 0, good: 0 };
@@ -269,12 +309,21 @@ const app = {
     return online.ready;
   },
   onlineStatus: () => ({ enabled: online.enabled, ready: online.ready, account: accountLabel(), anon: !!online.user?.isAnonymous }),
-  async emailAuth(action, email, pass) {
-    const r = action === 'register' ? await registerEmail(email, pass) : await signInEmail(email, pass);
+  accountInfo: () => accountInfo(),
+  redetectQuality() {
+    const q = detectQuality();
+    ui.refreshSettings();
+    ui.toast(`Тестът избра <b>${QUALITY_NAMES[q]}</b>${S().benchMs ? ` (${String(S().benchMs).replace('.', ',')} мс на кадър)` : ''}.`);
+  },
+  async saveNow() {
+    await saveCloud(profile);
+  },
+  async emailAuth(action, email, pass, nick) {
+    const r = action === 'register' ? await registerEmail(email, pass, nick) : await signInEmail(email, pass);
     if (r.error) return r.error;
+    if (action === 'register' && nick) profile.name = nick.slice(0, 20);
     await syncCloud();
-    ui.toast(action === 'register' ? 'Регистрира се. Прогресът ти вече е в облака.' : 'Влезе. Прогресът е синхронизиран.');
-    ui.refreshTasks();
+    afterLogin(action === 'register' ? 'Готово, имаш акаунт. Прогресът ти вече е в облака.' : 'Влезе. Прогресът е синхронизиран.');
     return null;
   },
   async resetPassword(email) {
@@ -283,16 +332,19 @@ const app = {
   },
   async signOut() {
     await signOutUser();
+    ui.closeAccount();
     ui.toast('Излезе от акаунта. Прогресът остава в този браузър.');
-    ui.refreshTasks();
+    ui.refreshAccountChip();
+    if (ui.currentTab === 'tasks') ui.refreshTasks();
   },
   onlineTop: (mode) => topScores(mode),
   async googleSignIn() {
     const u = await signInGoogle();
-    if (!u) return ui.toast('Входът с Google не стана.');
+    if (!u) return ui.toast('Входът с Google не стана. Ако прозорецът беше блокиран, разреши изскачащите прозорци.');
+    // името от Google, ако още си със случайния прякор
+    if (u.displayName && /^(Джигит|Батката|Шефа|Пилота|Майстора|Тариката|Ферарито|Баце)\d+$/.test(profile.name)) profile.name = u.displayName.split(' ')[0].slice(0, 20);
     await syncCloud();
-    ui.toast('Влезе с Google. Прогресът се пази в облака.');
-    ui.refreshTasks();
+    afterLogin('Влезе с Google. Прогресът се пази в облака.');
   },
   selectMode(id) {
     if (state !== 'menu') return;
@@ -379,14 +431,7 @@ const app = {
   setSetting(key, val) {
     S()[key] = val;
     save();
-    if (key === 'quality') {
-      applyQuality();
-      buildWorld().then(() => ui.screen('menu'));
-      scene.traverse((o) => {
-        const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-        ms.forEach((m) => (m.needsUpdate = true));
-      });
-    }
+    if (key === 'quality') liveQuality();
     if (key === 'camera') camMode = val;
     if (key === 'volume') audio.setVolume(val);
     if (key === 'radio') radio.setVolume(val);
@@ -1185,6 +1230,15 @@ addEventListener('resize', () => {
 });
 
 /* ---------- Дневен бонус и облак ---------- */
+function afterLogin(text) {
+  save();
+  ui.toast(text);
+  ui.renderAccount();
+  ui.refreshAccountChip();
+  ui.refreshMenu();
+  if (ui.currentTab === 'tasks') ui.refreshTasks();
+}
+
 function dailyBonus() {
   const d = profile.daily;
   const now = today();
@@ -1248,11 +1302,19 @@ async function boot() {
   camera.position.copy(camPos);
   renderer.compile(scene, camera);
   render();
+  // при първо пускане качеството се избира според видеокартата
+  let detected = null;
+  if (!S().detected) detected = detectQuality();
+  ui.refreshSettings();
   ui.screen('menu');
+  if (detected) setTimeout(() => ui.toast(`Графиката е настроена на <b>${QUALITY_NAMES[detected]}</b> според видеокартата ти. Можеш да я смениш в Настройки, без да чакаш.`, 7000), 2500);
   last = performance.now();
   requestAnimationFrame(frame);
   dailyBonus();
-  if (online.enabled) initOnline().then((ok) => ok && syncCloud());
+  if (online.enabled) initOnline().then(async (ok) => {
+    if (ok) await syncCloud();
+    ui.refreshAccountChip();
+  });
 }
 
 // За ръчни тестове от конзолата: __game.step(120) прекарва 2 секунди игра.

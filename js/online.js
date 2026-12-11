@@ -79,12 +79,13 @@ const AUTH_ERRORS = {
 };
 const authError = (err) => AUTH_ERRORS[err?.code] || 'Нещо се обърка. Пробвай пак.';
 
-export async function registerEmail(email, password) {
+export async function registerEmail(email, password, name) {
   if (!fb) return { error: 'Няма връзка с Firebase.' };
   try {
     const cred = fb.auth.EmailAuthProvider.credential(email, password);
     if (fb.a.currentUser?.isAnonymous) await fb.auth.linkWithCredential(fb.a.currentUser, cred);
     else await fb.auth.createUserWithEmailAndPassword(fb.a, email, password);
+    if (name) await fb.auth.updateProfile(fb.a.currentUser, { displayName: name }).catch(() => {});
     online.user = fb.a.currentUser;
     return { user: online.user };
   } catch (err) {
@@ -155,6 +156,7 @@ export async function saveCloud(profile) {
   const { fs, db } = fb;
   try {
     await fs.setDoc(fs.doc(db, 'saves', online.user.uid), { profile: JSON.stringify(profile), at: fs.serverTimestamp() });
+    online.lastSave = Date.now();
   } catch (err) {
     console.warn('Облачното запазване не стана:', err);
   }
@@ -165,8 +167,19 @@ export async function loadCloud() {
   const { fs, db } = fb;
   try {
     const snap = await fs.getDoc(fs.doc(db, 'saves', online.user.uid));
-    return snap.exists() ? JSON.parse(snap.data().profile) : null;
+    if (!snap.exists()) return null;
+    online.lastSave = snap.data().at?.toMillis?.() || Date.now();
+    return JSON.parse(snap.data().profile);
   } catch {
     return null;
   }
+}
+
+
+// Кратко описание на акаунта за интерфейса
+export function accountInfo() {
+  const u = online.user;
+  if (!u || u.isAnonymous) return null;
+  const google = u.providerData?.some((p) => p.providerId === 'google.com');
+  return { email: u.email || '', name: u.displayName || '', provider: google ? 'Google' : 'имейл и парола', photo: u.photoURL || null, lastSave: online.lastSave || null };
 }
